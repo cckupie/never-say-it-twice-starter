@@ -3,10 +3,16 @@ import json
 import os
 import re
 import tempfile
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List
+
+try:
+    import fcntl
+except ImportError:  # not on Windows; there, parallel hooks are not serialised
+    fcntl = None
 
 from .redact import env_values, redact
 
@@ -269,6 +275,20 @@ class Store:
     def set_state(self, state):
         _write(self.state_file, json.dumps(state, indent=2) + "\n")
 
+    @contextmanager
+    def edit_state(self):
+        """Change the state: `with store.edit_state() as state: ...`. Locked, because tool calls that
+        run in parallel run their hooks in parallel too. Don't nest it."""
+        self.state_file.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.state_file.with_name("state.lock"), "w") as lock:
+            if fcntl:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+            state = self.state()
+            before = json.dumps(state)
+            yield state
+            if json.dumps(state) != before:
+                self.set_state(state)
+
     def log(self, event, rule_id):
         """Event type, rule id and time. Never what was typed or run."""
         line = {"event": event, "rule": rule_id,
@@ -281,16 +301,14 @@ class Store:
     # CLI leaves a note (outcome and rule id) and the next hook that runs turns it into the receipt.
 
     def queue_receipt(self, outcome, rule_id):
-        state = self.state()
-        state.setdefault("receipts", []).append([outcome, rule_id])
-        self.set_state(state)
+        with self.edit_state() as state:
+            state.setdefault("receipts", []).append([outcome, rule_id])
 
     def take_receipts(self):
-        state = self.state()
-        queued = state.pop("receipts", [])
-        if queued:
-            self.set_state(state)
-        return queued
+        if not self.state().get("receipts"):
+            return []
+        with self.edit_state() as state:
+            return state.pop("receipts", [])
 
     def archived(self, rule_id):
         """The most recently archived version of a rule, or None."""

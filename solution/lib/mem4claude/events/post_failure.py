@@ -1,5 +1,6 @@
-"""Not built yet."""
+"""After a tool call that failed."""
+from .. import lessons
 
 
 def handle(payload):
-    return {}
+    return lessons.on_failure(payload)

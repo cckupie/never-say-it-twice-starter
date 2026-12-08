@@ -8,7 +8,7 @@ from . import receipt
 from .store import Store, find_root
 
 HANDLERS = {"SessionStart": "session_start", "UserPromptSubmit": "user_prompt",
-            "PreToolUse": "pre_tool", "PostToolUseFailure": "post_failure", "Stop": "stop"}
+            "PreToolUse": "pre_tool", "PostToolUse": "post_tool", "PostToolUseFailure": "post_failure", "Stop": "stop"}
 
 
 def context(event, text):
