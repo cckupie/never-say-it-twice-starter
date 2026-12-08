@@ -76,3 +76,8 @@ def test_context_asks_for_every_field_and_names_known_topics(project, run_hook):
 def test_the_prompt_is_not_kept(project, run_hook):
     run_hook("UserPromptSubmit", {"prompt": "From now on yarn only."})
     assert not (project.root / ".claude").exists()
+
+
+def test_context_asks_for_rules_in_english(run_hook):
+    text = added_context(run_hook("UserPromptSubmit", {"prompt": "from now on pnpm only"}))
+    assert "Every field is in English" in text

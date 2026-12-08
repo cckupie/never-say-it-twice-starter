@@ -31,6 +31,8 @@ mem4claude add \
   --block-pattern '(^|[;&|]\s*)npm\s'
 ```
 
+Write every field in English, whatever language the person writes in. Only `--source` stays in their own words.
+
 Use single quotes; write an apostrophe inside them as `'\''`.
 
 | Field | What it must contain |

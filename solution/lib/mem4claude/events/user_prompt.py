@@ -91,6 +91,7 @@ If it only concerns the task at hand, there is nothing to save. Otherwise each a
 
 mem4claude add --topic '<subject, e.g. package manager>' --title '<a few words, e.g. pnpm only>' --rule '<what to do or not do>' --why '<the reason they gave, or: not stated>' --source '<their exact words, the part that states the agreement>' --applies-to '<where, in words>' --ends-when '<what ends it, in words, or: no end condition>'
 
+Every field is in English, whatever language they write in, except --source, which stays in their own words.
 Who and when are filled in (the git user, today); --who '<name>' if they credit someone else. Added when they fit:
 - Scope: --path '<glob>' for each place it is limited to, e.g. 'src/legacy/**'. Left out, it applies to the whole project.
 - End condition: --until date:YYYY-MM-DD | branch-merged:<branch> | tag-exists:<tag> | file-exists:<path> | file-gone:<path>
