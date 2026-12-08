@@ -24,7 +24,7 @@ _SHAPES = [
 ]
 _SHAPE_RE = re.compile("|".join(f"(?:{p})" for p in _SHAPES), re.S)
 
-# scheme://user:password@host
+# A URL with a login in it.
 _URL_RE = re.compile(r"\b([a-z][a-z0-9+.-]*://)[^/\s:@]*:[^\s@]+@", re.I)
 _AUTH_RE = re.compile(r"\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{16,}", re.I)
 
