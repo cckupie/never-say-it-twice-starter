@@ -1,0 +1,298 @@
+"""Read, write and archive rule files. One topic is one Markdown file."""
+import json
+import os
+import re
+import tempfile
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import List
+
+from .redact import env_values, redact
+
+RULES = Path(".claude/rules/mem4claude")
+DATA = Path(".claude/mem4claude")
+
+ORIGINS = ("human", "inferred")
+ENFORCE = ("remind", "block")
+STATUS = ("active", "needs-review")
+UNTIL = ("date", "branch-merged", "tag-exists", "file-exists", "file-gone")
+
+# (heading in the file, attribute)
+SECTIONS = (("Rule", "rule"), ("Why", "why"), ("Who", "who"), ("When", "when"),
+            ("Source", "source"), ("Applies to", "applies_to"), ("Ends when", "ends_when"))
+SCALARS = ("id", "origin", "enforce", "block_pattern", "until", "status")
+LISTS = ("paths", "anchors")
+
+
+class RuleError(ValueError):
+    """The rule can't be saved as given; the message says what to change."""
+
+
+@dataclass
+class Rule:
+    id: str
+    title: str = ""
+    rule: str = ""
+    why: str = ""
+    who: str = ""
+    when: str = ""
+    source: str = ""
+    applies_to: str = ""
+    ends_when: str = ""
+    origin: str = "human"
+    enforce: str = "remind"
+    block_pattern: str = ""
+    until: str = ""
+    status: str = "active"
+    paths: List[str] = field(default_factory=list)
+    anchors: List[str] = field(default_factory=list)
+
+
+def slugify(text):
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60].strip("-")
+
+
+def find_root(start=None):
+    """The project: the git root above `start`, so hooks and the CLI agree on one place."""
+    start = Path(start or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()).resolve()
+    for folder in (start, *start.parents):
+        if (folder / ".git").exists():
+            return folder
+    return start
+
+
+# ---------------------------------------------------------------- file format
+
+def _quote(value):
+    # A JSON string is a valid YAML string. Frontmatter that doesn't parse would make Claude Code
+    # load a path-scoped rule everywhere, so every value is quoted.
+    return json.dumps(value, ensure_ascii=False)
+
+
+def render(rule):
+    out = ["---"]
+    for key in LISTS[:1]:  # paths first: it is the one Claude Code reads
+        if getattr(rule, key):
+            out += [f"{key}:"] + [f"  - {_quote(v)}" for v in getattr(rule, key)]
+    for key in SCALARS:
+        if getattr(rule, key):
+            out.append(f"{key}: {_quote(getattr(rule, key))}")
+    if rule.anchors:
+        out += ["anchors:"] + [f"  - {_quote(v)}" for v in rule.anchors]
+    out += ["---", "", f"# {rule.title}"]
+    for heading, attr in SECTIONS:
+        text = getattr(rule, attr)
+        if attr == "source":
+            text = "\n".join(f"> {line}".rstrip() for line in text.splitlines())
+        out += ["", f"## {heading}", "", text]
+    return "\n".join(out) + "\n"
+
+
+def _unquote(text):
+    text = text.strip()
+    if text.startswith('"'):
+        try:
+            return json.loads(text)
+        except ValueError:
+            pass
+    if len(text) > 1 and text[0] == text[-1] == "'":
+        return text[1:-1].replace("''", "'")
+    return text
+
+
+def parse(text, rule_id):
+    """Read a rule file, including one a person has edited by hand."""
+    rule = Rule(id=rule_id)
+    front, body = "", text
+    m = re.match(r"---\r?\n(.*?)\r?\n---\r?\n?(.*)\Z", text, re.S)
+    if m:
+        front, body = m.groups()
+    current = None
+    for line in front.splitlines():
+        item = re.match(r"\s*-\s+(.*)$", line)
+        if item and current:
+            getattr(rule, current).append(_unquote(item.group(1)))
+            continue
+        pair = re.match(r"([A-Za-z_]+):\s*(.*)$", line)
+        if not pair:
+            continue
+        key, value = pair.groups()
+        current = None
+        if key in LISTS:
+            current = key
+            if value.strip():
+                parts = re.split(r",\s*(?![^{]*\})", value.strip().strip("[]"))
+                setattr(rule, key, [_unquote(p) for p in parts if p.strip()])
+        elif key in SCALARS and key != "id":  # the file name is the id
+            setattr(rule, key, _unquote(value))
+
+    headings = dict(SECTIONS)
+    attr, found = None, {}
+    for line in body.splitlines():
+        if line.startswith("## ") and line[3:].strip() in headings:
+            attr = headings[line[3:].strip()]
+            found[attr] = []
+        elif line.startswith("# ") and attr is None:
+            rule.title = line[2:].strip()
+        elif attr:
+            found[attr].append(re.sub(r"^> ?", "", line) if attr == "source" else line)
+    for attr, lines in found.items():
+        setattr(rule, attr, "\n".join(lines).strip())
+    rule.title = rule.title or rule_id
+    return rule
+
+
+def _write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".tmp-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, str(path))
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+
+# ---------------------------------------------------------------- store
+
+class Store:
+    def __init__(self, root):
+        self.root = Path(root)
+        self.rules_dir = self.root / RULES
+        self.archive_dir = self.root / DATA / "archive"
+        self.state_file = self.root / DATA / "state.json"
+        self.events_file = self.root / DATA / "events.jsonl"
+
+    # rules
+
+    def path(self, rule_id):
+        return self.rules_dir / f"{slugify(rule_id)}.md"
+
+    def get(self, rule_id):
+        try:
+            return parse(self.path(rule_id).read_text(encoding="utf-8"), slugify(rule_id))
+        except OSError:
+            return None
+
+    def all(self):
+        rules = []
+        for path in sorted(self.rules_dir.glob("*.md")):
+            try:
+                rules.append(parse(path.read_text(encoding="utf-8"), path.stem))
+            except (OSError, UnicodeDecodeError):
+                continue
+        return rules
+
+    def save(self, rule):
+        """Write the rule. Returns "saved", "replaced" or "unchanged"."""
+        self._clean(rule)
+        self._validate(rule)
+        old = self.get(rule.id)
+        if old and {**vars(old), "when": ""} == {**vars(rule), "when": ""}:
+            return "unchanged"
+        if old:
+            self._move_to_archive(rule.id)
+        _write(self.path(rule.id), render(rule))
+        outcome = "replaced" if old else "saved"
+        self.log(outcome, rule.id)
+        return outcome
+
+    def archive(self, rule_id, reason="archived"):
+        """Take a rule out of use. Returns it, or None if there is no such rule."""
+        rule = self.get(rule_id)
+        if rule:
+            self._move_to_archive(rule.id)
+            self.log(reason, rule.id)
+        return rule
+
+    def _move_to_archive(self, rule_id):
+        self.archive_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        os.replace(str(self.path(rule_id)), str(self.archive_dir / f"{rule_id}--{stamp}.md"))
+
+    def _clean(self, rule):
+        """Take secrets out, and keep every field from breaking the file's layout."""
+        known = env_values(self.root)
+        # Fields that have to keep working as they are can't be patched, only refused.
+        for name, values in (("topic", [rule.id]), ("until", [rule.until]), ("paths", rule.paths),
+                             ("block-pattern", [rule.block_pattern]), ("anchors", rule.anchors)):
+            if any(redact(v, known) != v for v in values):
+                raise RuleError(f"{name} looks like it holds a secret: leave the secret out")
+        for attr in ("title", *(a for _, a in SECTIONS)):
+            text = redact(getattr(rule, attr), known).strip()
+            if attr != "source":
+                text = " ".join(text.split())
+            setattr(rule, attr, text)
+        rule.id = slugify(rule.id)
+
+    def _validate(self, rule):
+        if not rule.id:
+            raise RuleError("topic must contain letters or digits")
+        for attr in ("title", "rule", "why", "who", "when", "source"):
+            if not getattr(rule, attr):
+                raise RuleError(f"{attr} is empty")
+        for attr, allowed in (("origin", ORIGINS), ("enforce", ENFORCE), ("status", STATUS)):
+            if getattr(rule, attr) not in allowed:
+                raise RuleError(f"{attr} must be one of: {', '.join(allowed)}")
+        if rule.enforce == "block":
+            if rule.origin != "human":
+                raise RuleError("only a rule a person stated (origin human) may block")
+            if not rule.block_pattern and not rule.paths:
+                raise RuleError("a blocking rule needs a block-pattern or paths")
+        if rule.block_pattern:
+            try:
+                re.compile(rule.block_pattern)
+            except re.error as e:
+                raise RuleError(f"block-pattern is not a valid regex: {e}")
+        if rule.until:
+            kind, _, value = rule.until.partition(":")
+            if kind not in UNTIL or not value.strip():
+                raise RuleError("until must look like " + ", ".join(f"{k}:<value>" for k in UNTIL))
+            if kind == "date":
+                try:
+                    datetime.strptime(value, "%Y-%m-%d")
+                except ValueError:
+                    raise RuleError("until date must be date:YYYY-MM-DD")
+
+    # state and events
+
+    def state(self):
+        try:
+            data = json.loads(self.state_file.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def set_state(self, state):
+        _write(self.state_file, json.dumps(state, indent=2) + "\n")
+
+    def log(self, event, rule_id):
+        """Event type, rule id and time. Never what was typed or run."""
+        line = {"event": event, "rule": rule_id,
+                "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        self.events_file.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.events_file, "a", encoding="utf-8") as f:
+            f.write(json.dumps(line) + "\n")
+
+    # Receipts. Only a hook can show the person a systemMessage, but rules are saved by the CLI. So the
+    # CLI leaves a note (outcome and rule id) and the next hook that runs turns it into the receipt.
+
+    def queue_receipt(self, outcome, rule_id):
+        state = self.state()
+        state.setdefault("receipts", []).append([outcome, rule_id])
+        self.set_state(state)
+
+    def take_receipts(self):
+        state = self.state()
+        queued = state.pop("receipts", [])
+        if queued:
+            self.set_state(state)
+        return queued
+
+    def archived(self, rule_id):
+        """The most recently archived version of a rule, or None."""
+        versions = sorted(self.archive_dir.glob(f"{rule_id}--*.md"))
+        return parse(versions[-1].read_text(encoding="utf-8"), rule_id) if versions else None

@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""mem4claude entry point: `mem4claude add | list | archive | hook <Event>`."""
+import os
+import sys
+
+sys.dont_write_bytecode = True  # keep the installed plugin folder clean
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+
+try:
+    from mem4claude.cli import main
+except Exception:
+    # A broken install must never get in the way of a session.
+    if sys.argv[1:2] == ["hook"]:
+        sys.exit(0)
+    raise
+
+sys.exit(main(sys.argv[1:]))

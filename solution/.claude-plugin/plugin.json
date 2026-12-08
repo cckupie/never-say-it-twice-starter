@@ -1,5 +1,5 @@
 {
-  "name": "never-say-it-twice",
+  "name": "mem4claude",
   "version": "0.1.0",
-  "description": "My entry for the Never say it twice challenge."
+  "description": "Project memory for Claude Code: keeps what was agreed and why, and brings it back where it matters."
 }

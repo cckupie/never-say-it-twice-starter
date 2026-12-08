@@ -1,11 +1,11 @@
 {
-  "name": "never-say-it-twice",
+  "name": "mem4claude",
   "owner": { "name": "Your name" },
   "plugins": [
     {
-      "name": "never-say-it-twice",
+      "name": "mem4claude",
       "source": "./solution",
-      "description": "My entry for the Never say it twice challenge."
+      "description": "Project memory for Claude Code: keeps what was agreed and why, and brings it back where it matters."
     }
   ]
 }
