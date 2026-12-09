@@ -7,6 +7,7 @@ import time
 from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from threading import Thread
 
 from .redact import env_values, redact
 from .store import Store
@@ -19,8 +20,14 @@ class _Unknown(Exception):
     """Git didn't answer, so nothing can be concluded."""
 
 
+_answers = None  # what git said during a sweep: rules often ask the same
+
+
 def _git(root, *args, stdin=None):
     """What git printed, or None if it failed."""
+    key = (str(root), args, stdin)
+    if _answers is not None and key in _answers:
+        return _answers[key]
     env = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
     # No lazy fetch: in a partial clone, even reading history could go to the network.
     env.update(GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0")
@@ -32,7 +39,10 @@ def _git(root, *args, stdin=None):
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **feed)
     except (OSError, subprocess.SubprocessError) as e:
         raise _Unknown from e
-    return done.stdout.decode("utf-8", "surrogateescape") if done.returncode == 0 else None
+    answer = done.stdout.decode("utf-8", "surrogateescape") if done.returncode == 0 else None
+    if _answers is not None:
+        _answers[key] = answer
+    return answer
 
 
 def _bytes(text):
@@ -102,11 +112,16 @@ def _branch_name(value):
 
 def _branch_refs(root, branch):
     """(name of the default branch, its commits, the commits of `branch`): local and on origin."""
-    head = (_git(root, "symbolic-ref", "-q", "refs/remotes/origin/HEAD") or "").strip()
-    names = [head[len("refs/remotes/origin/"):]] if head else ["main", "master"]
-    wanted = [place + name for name in (*names, branch) for place in ("refs/heads/", "refs/remotes/origin/")]
-    out = _git(root, "for-each-ref", "--format=%(objectname) %(refname)", *wanted) or ""
-    refs = {ref: sha for sha, ref in (line.split(" ", 1) for line in out.splitlines())}
+    origin, names, refs = "refs/remotes/origin/", ["main", "master"], {}
+    for _ in range(2):  # again if the default branch turns out to have another name
+        wanted = [place + name for name in (*names, branch) for place in ("refs/heads/", origin)]
+        out = _git(root, "for-each-ref", "--format=%(objectname) %(refname) %(symref)", origin + "HEAD", *wanted) or ""
+        lines = [line.split(" ") for line in out.splitlines()]
+        refs = {ref: sha for sha, ref, _ in lines}
+        head = next((symref[len(origin):] for _, ref, symref in lines if ref == origin + "HEAD" and symref), None)
+        known, names = names, [head] if head else names
+        if not head or head in known:
+            break
 
     def commits(name):
         found = (refs.get(f"refs/heads/{name}"), refs.get(f"refs/remotes/origin/{name}"))
@@ -125,19 +140,24 @@ def _copied(root, sha, base):
     fork = (_git(root, "merge-base", base, sha) or "").strip()
     if not fork:
         return False
-    cherry = (_git(root, "cherry", base, sha) or "").splitlines()
-    if cherry and all(line.startswith("-") for line in cherry):
-        return True
 
     def patch_ids(patch):
         out = _git(root, "patch-id", "--stable", stdin=_bytes(patch)) or ""
         return {line.split()[0] for line in out.splitlines()}
 
-    whole = patch_ids(_git(root, "diff-tree", "-p", fork, sha))
-    if not whole:
-        return False
-    recent = _git(root, "rev-list", "--no-merges", "-n", "100", f"{fork}..{base}")
-    return bool(whole & patch_ids(_git(root, "diff-tree", "--stdin", "-p", stdin=_bytes(recent))))
+    def whole():
+        return patch_ids(_git(root, "diff-tree", "-p", fork, sha))
+
+    def recent():
+        return patch_ids(_git(root, "log", "-p", "--no-merges", "-n", "100", "--format=commit %H", f"{fork}..{base}"))
+
+    # At the same time: most of it is waiting for git, and a session is waiting for us.
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(3) as pool:
+        cherry, one, all_recent = pool.submit(_git, root, "cherry", base, sha), pool.submit(whole), pool.submit(recent)
+        lines = (cherry.result() or "").splitlines()
+        rebased = bool(lines) and all(line.startswith("-") for line in lines)
+        return rebased or bool(one.result() & all_recent.result())
 
 
 def _branch_merged(root, value, entry, since):
@@ -149,6 +169,8 @@ def _branch_merged(root, value, entry, since):
     default, bases, tips = _branch_refs(root, branch)
     if not bases or branch == default:
         return False
+    if entry.get("compared") == [*tips, *bases]:
+        return False  # compared at an earlier session start, and nothing moved since
     copied = False
     for tip in tips:
         if not _contained(root, tip, bases):
@@ -231,6 +253,7 @@ def _committed_on(root, branch, bases):
 #   held    checks seen to hold
 #   broken  the ones the rule is marked for now
 #   branch  [name, commit] of an `until` branch, from when it had unmerged commits
+#   compared  where that branch and the default branch were when the sweep found it unmerged
 
 def _entry(state, rule_id):
     entries = state.get("lifecycle")
@@ -277,7 +300,25 @@ class _Project:
             return True
         return None if any("%" in t for t in self._targets) else False
 
+    def _quick_match(self, globs):
+        """Whether a match turns up right where a glob points, which saves asking git."""
+        for glob in globs:
+            start = re.sub(r"^(?:\./|/)+", "", re.split(r"[^/]*[*?{\[]", glob, maxsplit=1)[0])
+            folder, pattern, seen = self.root / start, re.compile(_glob(glob)), 0
+            if not start or ".." in start or not folder.is_dir():
+                continue
+            for here, _, names in os.walk(str(folder)):
+                for name in names:
+                    seen += 1
+                    if pattern.match(Path(here, name).relative_to(self.root).as_posix()):
+                        return True
+                if seen > 300:
+                    break
+        return False
+
     def _matches(self, globs):
+        if self._quick_match(globs):
+            return True
         if self._files is None:
             out = _git(self.root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
             if out is None:
@@ -337,7 +378,7 @@ def _look(rule, project):
     return {check: project.holds(check) for check in _checks(rule, project.root)}
 
 
-def _remember(entry, rule, root, now):
+def _remember(entry, rule, root, now, swept=False):
     """Note what can only be seen now: what holds, and where an unmerged branch is."""
     held = set(entry.get("held", [])) | {check for check, ok in now.items() if ok}
     kind, _, value = rule.until.partition(":")
@@ -351,8 +392,11 @@ def _remember(entry, rule, root, now):
                 branch = _branch_name(value)
                 _, bases, tips = _branch_refs(root, branch)
                 ahead = [tip for tip in tips if bases and not _contained(root, tip, bases)]
+                entry.pop("compared", None)
                 if ahead:
                     entry["branch"] = [branch, ahead[0]]
+                    if swept:
+                        entry["compared"] = [*tips, *bases]
         except (_Unknown, OSError, ValueError):
             pass
     entry["held"] = sorted(held)
@@ -449,7 +493,7 @@ def _review(store, rule, entry, project):
         broken_before = []
     entry = {k: v for k, v in entry.items() if k != "broken"}
     entry["held"] = sorted(held)
-    _remember(entry, rule, store.root, now)
+    _remember(entry, rule, store.root, now, swept=True)
 
     if any(now.get(check, False) is None for check in broken_before):
         return {**entry, "broken": broken_before}, False  # can't tell: leave it as it is
@@ -470,10 +514,23 @@ def _review(store, rule, entry, project):
 def sweep(store):
     """End the rules that have ended, and mark or unmark the stale ones.
     Returns (the rules that ended, the rules that were marked just now)."""
+    global _answers
+    _answers = {}
+    try:
+        return _sweep(store)
+    finally:
+        _answers = None
+
+
+def _sweep(store):
     deadline = time.monotonic() + BUDGET
     project, before = _Project(store.root), store.state()
     ended, marked, entries = [], [], {}
     rules = store.all()
+    # Looked up while git is busy with the first rules.
+    env_search = Thread(target=env_values, args=(store.root,))
+    if rules:
+        env_search.start()
     for rule in rules:
         if time.monotonic() > deadline:
             break
@@ -483,6 +540,7 @@ def sweep(store):
                     store.queue_receipt("expired", rule.id)
                     ended.append(rule)
                 continue
+            env_search.join()
             entries[rule.id], new = _review(store, rule, _entry(before, rule.id), project)
             if new:
                 marked.append(store.get(rule.id) or rule)

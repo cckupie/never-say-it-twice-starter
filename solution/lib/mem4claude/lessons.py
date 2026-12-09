@@ -14,7 +14,6 @@ import time
 
 from . import attempts, turns
 from .dispatch import context
-from .redact import env_values, redact
 from .store import Store
 
 DAY = 86400
@@ -132,7 +131,7 @@ def _failed(payload, parts, error, event):
                 old["at"] = int(now)
             elif why in attempts.STRONG:
                 past[_past_key(a["key"], why)] = _past(a["key"], payload)
-    return context(event, _safe(hint, store)) if hint else {}
+    return context(event, hint) if hint else {}
 
 
 def _past(key, payload):
@@ -288,7 +287,7 @@ def _lesson(before, worked, after, store):
     else:
         what += f", and {attempts.describe(worked)} worked"
     known = "; ".join(f"{r.id} ({r.title})" for r in store.all()) or "none yet"
-    return _safe(f"""mem4claude, this project's memory, noticed: {what}. That may be a lesson about how this project really works, and a later session will hit the same failure unless it is saved now.
+    return f"""mem4claude, this project's memory, noticed: {what}. That may be a lesson about how this project really works, and a later session will hit the same failure unless it is saved now.
 
 It is a lesson if a fresh session would likely try the failing way first, and the working way would hold then too. It isn't one if it was a typo, a bug that is now fixed, an outage, or something only this task or this machine has; then there is nothing to do. If it is one, save it with one Bash command:
 
@@ -296,11 +295,7 @@ mem4claude add --origin inferred --enforce remind --who 'Claude, from a failed c
 
 Every field is in English and plain text: on one line, with none of ; | & $ ` > < in any field (so no backticks around commands), it runs without asking the person. Add --path '<glob>' only if it matters just when working on files in one place.
 Topics already saved: {known}. If one covers this subject, use that topic, which replaces it instead of adding a second rule; but if a person stated that rule, leave it as it is.
-Output is never pasted into a rule, and neither are secrets (keys, tokens, passwords, .env values): name a variable without its value.""", store)
-
-
-def _safe(text, store):
-    return redact(text, env_values(store.root))
+Output is never pasted into a rule, and neither are secrets (keys, tokens, passwords, .env values): name a variable without its value."""
 
 
 def _command(payload):

@@ -4,8 +4,8 @@ import subprocess
 import sys
 from datetime import date
 
-from . import clean, dispatch, lifecycle, receipt
-from .redact import env_values, redact
+from . import dispatch, receipt
+from .redact import env_values, read_env_once, redact
 from .store import ENFORCE, ORIGINS, Rule, RuleError, Store, find_root
 
 
@@ -56,6 +56,8 @@ def _parser():
 
 
 def _add(args, store):
+    from . import clean, lifecycle  # not at the top: hooks come through this file too, and have to be quick
+
     rule = Rule(
         id=args.topic, title=args.title, rule=args.rule, why=args.why, source=args.source,
         who=args.who or _git_user(store.root) or "the person in the chat",
@@ -105,6 +107,7 @@ def _archive(rule_id, store):
 
 
 def main(argv):
+    read_env_once()
     if argv[:1] == ["hook"]:
         # Before argparse: a hook must never exit 2, which Claude Code reads as "block".
         return dispatch.run(argv[1] if len(argv) > 1 else "")
@@ -112,7 +115,14 @@ def main(argv):
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
-    store = Store(find_root())
+    try:
+        return _run(args, Store(find_root()))
+    except OSError as e:
+        print(f"mem4claude: can't write in this project: {e.strerror}", file=sys.stderr)
+        return 1
+
+
+def _run(args, store):
     if args.command == "add":
         return _add(args, store)
     if args.command == "list":

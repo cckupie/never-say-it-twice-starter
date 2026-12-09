@@ -197,6 +197,31 @@ def _write(path, text):
         raise
 
 
+def _records(data):
+    """The dicts in a dict, so that the rest can count on it. {} if it isn't one."""
+    return {k: v for k, v in data.items() if isinstance(v, dict)} if isinstance(data, dict) else {}
+
+
+def _sound(state):
+    """state.json without what has the wrong shape: it may be cut off, merged or edited by hand."""
+    if not isinstance(state, dict):
+        return {}
+    for key in ("delivered", "breaks", "turns", "lifecycle"):
+        if key in state:
+            state[key] = _records(state[key])
+    if "receipts" in state:
+        receipts = state["receipts"] if isinstance(state["receipts"], list) else []
+        state["receipts"] = [r for r in receipts if isinstance(r, list) and [type(x) for x in r] == [str, str]]
+    if "delivered" in state:
+        state["delivered"] = {k: v for k, v in state["delivered"].items() if isinstance(v.get("rules"), dict)}
+    if "turns" in state:
+        state["turns"] = {k: v for k, v in state["turns"].items() if isinstance(v.get("at"), (int, float))}
+    if "lessons" in state:
+        lessons = state["lessons"] if isinstance(state["lessons"], dict) else {}
+        state["lessons"] = {key: _records(lessons.get(key)) for key in ("sessions", "past")}
+    return state
+
+
 # ---------------------------------------------------------------- store
 
 class Store:
@@ -355,9 +380,8 @@ class Store:
 
     def state(self):
         try:
-            data = json.loads(self.state_file.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
-        except (OSError, ValueError):
+            return _sound(json.loads(self.state_file.read_text(encoding="utf-8")))
+        except (OSError, ValueError, RecursionError):
             return {}
 
     def set_state(self, state):
@@ -372,24 +396,40 @@ class Store:
     @contextmanager
     def edit_state(self):
         """Change the state: `with store.edit_state() as state: ...`. Locked, because tool calls that
-        run in parallel run their hooks in parallel too. Don't nest it."""
-        self._make_folder()
-        with open(self.state_file.with_name("state.lock"), "w") as lock:
+        run in parallel run their hooks in parallel too. Don't nest it.
+
+        If it can't be written, the change is lost: a rule must still block in a read-only folder."""
+        lock = None
+        try:
+            self._make_folder()
+            lock = open(self.state_file.with_name("state.lock"), "w")
             if fcntl:
                 fcntl.flock(lock, fcntl.LOCK_EX)
+        except OSError:
+            pass
+        try:
             state = self.state()
             before = json.dumps(state)
             yield state
             if json.dumps(state) != before:
-                self.set_state(state)
+                try:
+                    self.set_state(state)
+                except OSError:
+                    pass
+        finally:
+            if lock:
+                lock.close()
 
     def log(self, event, rule_id):
         """Event type, rule id and time. Never what was typed or run."""
         line = {"event": event, "rule": rule_id,
                 "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-        self._make_folder()
-        with open(self.events_file, "a", encoding="utf-8") as f:
-            f.write(json.dumps(line) + "\n")
+        try:
+            self._make_folder()
+            with open(self.events_file, "a", encoding="utf-8") as f:
+                f.write(json.dumps(line) + "\n")
+        except OSError:
+            pass
 
     # Receipts. Only a hook can show the person a systemMessage, but rules are saved by the CLI. So the
     # CLI leaves a note (outcome and rule id) and the next hook that runs turns it into the receipt.

@@ -397,3 +397,22 @@ def test_broken_state_does_no_harm(project):
     project.store.archive("package-manager")
     start(project)
     assert json.loads(project.store.state_file.read_text())["lifecycle"] == {}
+
+
+def test_an_unmerged_branch_is_compared_again_once_something_moved(project, run_hook):
+    project.write("a", "a")
+    project.git("add", "-A")
+    project.git("commit", "-qm", "a")
+    project.git("checkout", "-qb", "redesign")
+    project.write("b", "b")
+    project.git("add", "-A")
+    project.git("commit", "-qm", "b")
+    project.git("checkout", "-q", "main")
+    project.add(until="branch-merged:redesign")
+    for _ in range(2):
+        run_hook("SessionStart", {"source": "startup"})
+        assert project.store.get("package-manager")
+    project.git("merge", "-q", "--squash", "redesign")
+    project.git("commit", "-qm", "Redesign")
+    run_hook("SessionStart", {"source": "startup"})
+    assert project.store.get("package-manager") is None

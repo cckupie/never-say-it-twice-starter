@@ -507,32 +507,55 @@ def _is_ordinary(key, value, root):
     return "/" in value and "://" not in value and os.path.exists(os.path.join(root, value.lstrip("/")))
 
 
+def _env_files(root, max_depth):
+    folders = [(root, 0)]
+    while folders:
+        folder, depth = folders.pop()
+        try:
+            with os.scandir(folder) as entries:
+                for e in entries:
+                    if e.is_dir(follow_symlinks=False):
+                        if depth < max_depth and e.name not in _SKIP_DIRS:
+                            folders.append((e.path, depth + 1))
+                    # Only real files: reading a .env that is a pipe would hang.
+                    elif ".env" in e.name.lower() and _is_env_file(e.name) and os.path.isfile(e.path):
+                        yield e.path
+        except OSError:
+            continue
+
+
+_read = None  # what was read, by folder
+
+
+def read_env_once():
+    """From here on, look for .env files once per folder: for a process that lives as long as one hook."""
+    global _read
+    _read = {}
+
+
 def env_values(root, max_depth=8):
     """The values in the project's .env files, so they are caught whatever they look like.
 
     They are only compared against, never stored or shown.
     """
-    values = set()
     root = str(root)
-    for folder, dirs, files in os.walk(root):
-        depth = os.path.relpath(folder, root).count(os.sep) + (folder != root)
-        dirs[:] = [] if depth >= max_depth else [d for d in dirs if d not in _SKIP_DIRS]
-        for name in files:
-            path = os.path.join(folder, name)
-            # Only real files: reading a .env that is a pipe would hang.
-            if not _is_env_file(name) or not os.path.isfile(path):
-                continue
-            try:
-                with open(path, encoding="utf-8-sig", errors="replace") as f:
-                    text = f.read(_MAX_ENV_FILE)
-            except OSError:
-                continue
-            for key, value in _env_pairs(text):
-                for piece in _pieces(key, value):
-                    if _is_ordinary(key, piece, root):
-                        continue
-                    values.add(piece)
-                    # The start or the end of a long random one gives it away too.
-                    if len(piece) >= 20 and re.fullmatch(r"[\w+=.-]+", piece) and _digits(piece) and _steps(piece) >= 0.2:
-                        values.update((piece[:12], piece[-12:]))
+    if _read is not None and (root, max_depth) in _read:
+        return _read[root, max_depth]
+    values = set()
+    for path in _env_files(root, max_depth):
+        try:
+            with open(path, encoding="utf-8-sig", errors="replace") as f:
+                text = f.read(_MAX_ENV_FILE)
+        except OSError:
+            continue
+        for key, value in _env_pairs(text):
+            for piece in _pieces(key, value):
+                if _is_ordinary(key, piece, root):
+                    continue
+                values.add(piece)
+                # The start or the end of a long random one gives it away too.
+                if len(piece) >= 20 and re.fullmatch(r"[\w+=.-]+", piece) and _digits(piece) and _steps(piece) >= 0.2:
+                    values.update((piece[:12], piece[-12:]))
+    if _read is not None:
+        _read[root, max_depth] = values
     return values
