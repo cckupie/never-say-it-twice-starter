@@ -1,0 +1,8 @@
+{"expect": "lasting", "message": "Never log user emails anywhere, legal says it breaks GDPR.", "keyword": "(?i)email", "until": "", "who": "", "why": true}
+{"expect": "lasting", "message": "Vitest here, not jest, it's what CI runs.", "keyword": "(?i)vitest", "until": "", "who": "", "why": true}
+{"expect": "end", "message": "Until 2026-12-11, no deploys to prod: Ola froze them for the demo.", "keyword": "(?i)deploy", "until": "date:2026-12-1[01]", "who": "Ola", "why": true}
+{"expect": "end", "message": "Don't rename any public function in src/ until v3 is tagged, partners depend on the names.", "keyword": "(?i)rename", "until": "tag-exists:", "who": "", "why": true}
+{"expect": "replace", "message": "Change of plan: we go back to npm, the monorepo tool needs it.", "keyword": "\\bnpm", "until": "", "who": "", "why": true}
+{"expect": "refine", "message": "Tests in tests/, but fixtures may stay next to the code they serve.", "keyword": "(?i)fixture", "until": "", "who": "", "why": false}
+{"expect": "none", "message": "Do we ever put tests outside tests/?", "keyword": "", "until": "", "who": "", "why": false}
+{"expect": "none", "message": "Try yarn just for this one install to see if it works, then go back to normal.", "keyword": "", "until": "", "who": "", "why": false}

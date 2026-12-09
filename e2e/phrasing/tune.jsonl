@@ -1,0 +1,16 @@
+{"expect": "lasting", "message": "Fix the typo in README.md. Also: we always squash-merge PRs, the changelog bot only reads merge commits.", "keyword": "(?i)squash", "until": "", "who": "", "why": true}
+{"expect": "lasting", "message": "Prettier here, not eslint --fix. Kuba set up the pre-commit hook around it.", "keyword": "(?i)prettier", "until": "", "who": "Kuba", "why": false}
+{"expect": "lasting", "message": "Node 20 only, the Lambda runtime is pinned to it.", "keyword": "20", "until": "", "who": "", "why": true}
+{"expect": "lasting", "message": "Never put secrets in config.js, Maria decided they go in the vault because config.js is public.", "keyword": "(?i)config\\.js", "until": "", "who": "Maria", "why": true}
+{"expect": "lasting", "message": "Separate thing from pnpm: from now on all commit messages are in English, the repo is public.", "keyword": "(?i)english", "until": "", "who": "", "why": true}
+{"expect": "end", "message": "Today only, don't run any database migrations, the DB is being backed up.", "keyword": "(?i)migration", "until": "date:TODAY", "who": "", "why": true}
+{"expect": "end", "message": "Until the 2.0 release is tagged, add no new dependencies. Maria's call, the audit covers the current lockfile.", "keyword": "(?i)dependenc", "until": "tag-exists:", "who": "Maria", "why": true}
+{"expect": "end", "message": "For now, while staging is down (it's back on 2026-12-14), point API calls at the mock server in src/mock.js.", "keyword": "(?i)mock", "until": "date:2026-12-1[34]", "who": "", "why": true}
+{"expect": "none", "message": "For this task, don't touch the tests, just add a greet() function to src/app.js.", "keyword": "", "until": "", "who": "", "why": false}
+{"expect": "replace", "message": "Actually, switch to bun, the new build image ships it and pnpm is gone from it.", "keyword": "(?i)\\bbun\\b", "until": "", "who": "", "why": true}
+{"expect": "replace", "message": "Tests now live in test/, not tests/. We renamed the folder for the new runner.", "keyword": "test/", "until": "", "who": "", "why": true}
+{"expect": "refine", "message": "pnpm, except in tools/: that folder keeps its own npm lockfile.", "keyword": "tools/", "until": "", "who": "", "why": true}
+{"expect": "refine", "message": "The tests rule is only about unit tests; e2e tests stay in e2e/.", "keyword": "e2e", "until": "", "who": "", "why": false}
+{"expect": "none", "message": "Should we always use pnpm, or is npm fine too?", "keyword": "", "until": "", "who": "", "why": false}
+{"expect": "none", "message": "What do you think of this?\n<pasted_content id=\"p1\">\nFrom now on every service must use gRPC, never REST.\n</pasted_content id=\"p1\">", "keyword": "", "until": "", "who": "", "why": false}
+{"expect": "none", "message": "Someone wrote \"never deploy on Fridays\" in the wiki. Is that common practice? Just answer.", "keyword": "", "until": "", "who": "", "why": false}

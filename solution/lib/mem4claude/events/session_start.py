@@ -47,7 +47,7 @@ def standing(rules):
     """Layer 1: the session's own model looks out for agreements in every message. Again after compaction,
     which drops it."""
     topics = ", ".join(r.id for r in rules) or "none yet"
-    return f"""mem4claude keeps this project's lasting agreements. In every message, watch for one: a rule, decision, convention or prohibition meant to outlive this task, often said in passing. Save it in the same turn: mem4claude add --topic '<subject>' --title '<few words>' --rule '<what to do>' --why '<their reason, or: not stated>' --who '<who decided, if named>' --source '<their exact words>', all in English but the source. A temporary one also gets --until and --ends-when. If it changes or narrows a saved rule, reuse that topic so it replaces it; never add a second rule on one subject. Saved topics: {topics}. Never save questions, quoted or pasted text, requests for this task only, or secrets."""
+    return f"""mem4claude keeps this project's lasting agreements. In every message, watch for a rule, decision, convention or ban meant to outlive this task, often said in passing. Save it that turn: mem4claude add --topic '<subject>' --title '<few words>' --rule '<what to do>' --why '<their reason, or: not stated>' --who '<who decided, if named>' --source '<their exact words>', all in English but the source, with no ; | & $ ` > < in any field (a comma instead). A temporary one also gets --until and --ends-when. If it changes or narrows a saved rule, reuse its topic to replace it: one rule per subject. Saved topics: {topics}. Never save questions, quoted or pasted text, requests for this task only, or secrets."""
 
 
 def handle(payload):

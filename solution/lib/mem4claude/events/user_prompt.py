@@ -58,10 +58,13 @@ _STATED = [
     # "because" makes an agreement only next to a directive: "fix it because it fails" is just a request
     rf"\b{_DIRECTS}\b.*\b(?:because|since)\b",
     rf"\b(?:because|since)\b.*,.*\b{_DIRECTS}\b",
+    # opens with its end: "until 2.0 is tagged, add no new dependencies"; "for now, while staging is down, ..."
+    r"^(?:until|till) [^,:]{3,60}[,:] *(?:(?:please|we|you) )?(?:add|use|keep|leave|run|put|do|don['’]?t|no|never|always|only|skip|hold|freeze)\b",
+    r"^for now\b.*\b(?:until|till|while|back on|ends?)\b",
 ]
 
 # Of _STATED, those that leave little doubt. The rest may be a habit described, or a wish for this task.
-_STRONG = (0, 1, 3, 4, 5, 6, 9)
+_STRONG = (0, 1, 3, 4, 5, 6, 9, len(_STATED) - 2, len(_STATED) - 1)
 
 _EXPLICIT_RE = [re.compile(p, re.I) for p in _EXPLICIT]
 _STATED_RE = [re.compile(p, re.I) for p in _STATED]
@@ -84,11 +87,11 @@ def find_agreement(prompt):
         patterns = [(p, True) for p in _EXPLICIT_RE]
         if not sentence.endswith("?"):
             patterns += [(p, n in _STRONG) for n, p in enumerate(_STATED_RE)]
-        for pattern, sure in patterns:
-            m = pattern.search(sentence)
-            if m:
-                sure = sure or bool(re.search(r"\b(?:until|unless|from now|always|never)\b", sentence, re.I))
-                return sentence, " ".join(m.group().split()).strip(" ,;:(–—-")[:60], sure
+        hits = [(m, sure) for pattern, sure in patterns if (m := pattern.search(sentence))]
+        if hits:
+            # Sure if any pattern that leaves little doubt matches, not only the first one found.
+            sure = any(sure for _, sure in hits) or bool(re.search(r"\b(?:until|unless|from now|always|never)\b", sentence, re.I))
+            return sentence, " ".join(hits[0][0].group().split()).strip(" ,;:(–—-")[:60], sure
     return None
 
 
@@ -144,7 +147,8 @@ def _same_subject(sentence, rules):
 
 def _text(sentence, store, known):
     rules = store.all()
-    said = redact(sentence, known)
+    # A ; anywhere would make the command wait for the person's approval; a comma says the same.
+    said = redact(sentence, known).replace(";", ",")
     same = _same_subject(said, rules)
     why = redact(_reason(sentence), known)
     topic = _quote(same.id) if same else "'<subject, e.g. package manager>'"
@@ -164,5 +168,5 @@ Save it in this turn, besides whatever else the message asks, with one Bash comm
 
 {replaces}
 Add when it fits: --until date:YYYY-MM-DD (the date they said; it still holds that day) | branch-merged:<branch> | tag-exists:<tag> | file-exists:<path> | file-gone:<path> for a temporary one, with --ends-when in words; --path '<glob>' for each place it is limited to; --enforce block only if they forbid an action outright (a convention such as "in migrations/ only add new files" is a reminder): a forbidden command gets --block-pattern '<regex>', e.g. '^npm\\s'; frozen files get --path and no --block-pattern.
-On one line and without ; | & $ ` > < in any field, the command runs without asking the person. No secrets in any field.
+On one line and without ; | & $ ` > < in any field, the command runs without asking the person: write a comma where a ; would go. No secrets in any field.
 If it only concerns the task at hand after all, save nothing."""

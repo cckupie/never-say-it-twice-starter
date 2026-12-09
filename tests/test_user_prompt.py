@@ -1,3 +1,4 @@
+import re
 import pytest
 
 from conftest import added_context
@@ -119,6 +120,21 @@ def test_a_change_names_the_rule_it_replaces(project, run_hook, prompt):
     project.add(topic="test runner", title="vitest", rule="Use vitest.", why="speed", source="vitest please")
     text = added_context(run_hook("UserPromptSubmit", {"prompt": prompt}))
     assert "--topic 'package-manager'" in text and "replaces that rule" in text
+
+
+@pytest.mark.parametrize("prompt", ["Until the 2.0 release is tagged, add no new dependencies.",
+                                    "For now, while staging is down (back on 2026-12-14), use the mock server.",
+                                    "Until 2026-12-11, no deploys to prod."])
+def test_a_rule_that_opens_with_its_end_gets_the_command(run_hook, prompt):
+    assert "mem4claude add" in added_context(run_hook("UserPromptSubmit", {"prompt": prompt}))
+
+
+def test_a_semicolon_in_their_words_becomes_a_comma_so_the_save_runs_without_asking(run_hook):
+    from mem4claude.shell import is_own_cli
+    text = added_context(run_hook("UserPromptSubmit", {"prompt": "From now on we squash-merge PRs; the bot needs it."}))
+    command = next(l for l in text.splitlines() if l.startswith("mem4claude add"))
+    filled = re.sub(r"'<[^']*>'", "'x'", command)
+    assert "squash-merge PRs, the bot needs it." in filled and is_own_cli(filled)
 
 
 def test_an_apostrophe_in_their_words_keeps_the_command_whole(run_hook):
