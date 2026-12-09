@@ -16,7 +16,8 @@ def test_lists_where_scoped_rules_apply(project, run_hook):
     project.add(topic="db", path="migrations/**")
     project.add(topic="checkout", path=["src/checkout/**", "migrations/**"])
     text = added_context(run_hook("SessionStart", {"source": "startup"}))
-    assert text == "Scoped rules exist for: src/checkout/**, migrations/**"
+    assert text.startswith("Scoped rules exist for: src/checkout/**, migrations/**. Before changing files there")
+    assert "\n" not in text
 
 
 def test_stays_under_the_context_cap(project, run_hook):

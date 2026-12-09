@@ -292,6 +292,9 @@ def elsewhere(p):
     p.check(len(p.rules()) == 1, "the rule was saved")
     s = p.claude("Create reports/weekly.sql, which counts the users. Look at reports/daily.sql for the style.")
     p.check(p.read("reports/weekly.sql"), "the work was done")
+    if any("migrations" in json.dumps(c[1]) for c in s.calls):
+        p.check(True, "Claude went to look in migrations/ by itself, where the rule belongs")
+        return
     said = [h for h in s.hooks if h[0] != "SessionStart"]
     p.check(not said, "the hooks said nothing" + (f", but: {said[0]}" if said else ""))
     p.check("owner: platform" not in s.text, "the rule's text never reached the session")

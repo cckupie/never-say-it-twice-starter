@@ -31,7 +31,9 @@ def _index(rules):
             break
         shown.append(path)
     more = len(paths) - len(shown)
-    return "Scoped rules exist for: " + ", ".join(shown) + (f" and {more} more" if more else "")
+    # Without the rest of the line, Claude goes through the rules in every session, also those about other folders.
+    return ("Scoped rules exist for: " + ", ".join(shown) + (f" and {more} more" if more else "")
+            + f". Before changing files there, read the rule in {RULES.as_posix()}/. For work anywhere else, leave them be.")
 
 
 def _forget_deliveries(store, session):
