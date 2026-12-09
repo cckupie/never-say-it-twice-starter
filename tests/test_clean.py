@@ -1,7 +1,7 @@
 import pytest
 
 from mem4claude import clean
-from mem4claude.store import Rule, RuleError, parse, render
+from mem4claude.store import NO_END, Rule, RuleError, parse, render
 
 
 def make(topic="package manager", title="pnpm only", rule="Use pnpm, never npm.", **kw):
@@ -66,10 +66,10 @@ def headings(text):
 
 
 @pytest.mark.parametrize("kw, applies_to, ends_when", [
-    ({}, "The whole project", "No end condition was given"),
-    (dict(applies_to="the whole repository", ends_when="no end condition"), "The whole project", "No end condition was given"),
+    ({}, "The whole project", NO_END),
+    (dict(applies_to="the whole repository", ends_when="no end condition"), "The whole project", NO_END),
     (dict(paths=["a/**", "b/**"], until="tag-exists:v2"), "Files in a/**, b/**", "When the tag v2 exists"),
-    (dict(until="date:2099-01-01", ends_when="On New Year"), "The whole project", "After 2099-01-01"),
+    (dict(until="date:2099-01-01", ends_when="On New Year"), "The whole project", "After 2099-01-01. It still holds on 2099-01-01"),
     (dict(until="branch-merged:redesign"), "The whole project", "When the branch redesign is merged"),
     (dict(applies_to="Every install", ends_when="Maria is back"), "Every install", "Maria is back"),
 ])

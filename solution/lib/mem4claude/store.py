@@ -92,8 +92,9 @@ def _quote(value):
 
 # Where a rule applies and when it ends, if nothing better was said. Older files left these sections out.
 _FILLER = re.compile(r"(?:(?:the )?(?:whole|entire) (?:project|repo|repository)|everywhere|no end condition(?: was given)?|"
-                     r"not stated|none|never|n/?a)?")
-_ENDS = {"date": "After {}", "branch-merged": "When the branch {} is merged", "tag-exists": "When the tag {} exists",
+                     r"not stated|none|never|n/?a|nothing ends it by itself.*)?")
+NO_END = "Nothing ends it by itself: it holds until someone changes or ends it"
+_ENDS = {"date": "After {0}. It still holds on {0}", "branch-merged": "When the branch {} is merged", "tag-exists": "When the tag {} exists",
          "file-exists": "When {} exists", "file-gone": "When {} is gone"}
 
 
@@ -101,7 +102,7 @@ def _fill_defaults(rule):
     kind, _, value = rule.until.partition(":")
     for attr, default, raw in (
             ("applies_to", "Files in " + ", ".join(rule.paths) if rule.paths else "The whole project", ", ".join(rule.paths)),
-            ("ends_when", _ENDS.get(kind, "{}").format(value) if value else "No end condition was given", rule.until)):
+            ("ends_when", _ENDS.get(kind, "{}").format(value) if value else NO_END, rule.until)):
         said = getattr(rule, attr).strip(" .")
         if said == raw or (attr == "ends_when" and kind == "date") or _FILLER.fullmatch(said.lower()):
             setattr(rule, attr, default)
