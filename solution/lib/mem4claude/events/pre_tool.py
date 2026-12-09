@@ -12,7 +12,7 @@ import warnings
 from .. import lifecycle, receipt
 from ..dispatch import context
 from ..match import inside, relative, touches
-from ..shell import Command, is_own_cli
+from ..shell import Command, is_own_cli, own_cli_but_semicolons
 from ..store import Store, render
 
 EDITS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
@@ -65,6 +65,11 @@ def handle(payload):
     if tool == "Bash" and is_own_cli(args.get("command") or ""):
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow",
                                        "permissionDecisionReason": "mem4claude's own command"}}
+    if tool == "Bash" and own_cli_but_semicolons(args.get("command") or ""):
+        # Otherwise it waits for the person's approval, and in a session nobody watches it is never saved.
+        return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                       "permissionDecisionReason": "mem4claude: run the same command again with a comma "
+                                       "instead of each ; inside the text. Then it runs without asking the person."}}
     store = Store(payload["project_root"])
     rules = store.all()
     if not rules:

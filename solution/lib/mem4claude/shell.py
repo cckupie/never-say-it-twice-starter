@@ -43,6 +43,15 @@ def is_own_cli(command):
     return program in OWN and subcommand in ("add", "list", "archive")
 
 
+def own_cli_but_semicolons(command):
+    """Whether this would be our own command, allowed without asking, if each ; inside quotes were a comma.
+    Nothing is allowed by this: the hook only asks Claude to write it that way."""
+    if is_own_cli(command):
+        return False
+    fixed = re.sub(r"'[^']*'|\"[^\"$`\\]*\"", lambda m: m.group().replace(";", ","), command)
+    return fixed != command and is_own_cli(fixed)
+
+
 # ---------------------------------------------------------------- any command
 
 _OP = re.compile(r"&&|\|\||\|&|;;|&>>|&>|>>|>&|>\||<<<|<<-?|<&|<>|[;&|()<>\n`]")

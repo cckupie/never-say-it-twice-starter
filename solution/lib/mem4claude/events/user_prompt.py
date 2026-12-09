@@ -7,6 +7,7 @@ notes the cue, so the Stop hook can ask once if nothing was saved by the end of 
 """
 import os
 import re
+from datetime import date
 
 from .. import layers, turns
 from ..dispatch import context
@@ -167,6 +168,6 @@ Save it in this turn, besides whatever else the message asks, with one Bash comm
 {command}
 
 {replaces}
-Add when it fits: --until date:YYYY-MM-DD (the date they said; it still holds that day) | branch-merged:<branch> | tag-exists:<tag> | file-exists:<path> | file-gone:<path> for a temporary one, with --ends-when in words; --path '<glob>' for each place it is limited to; --enforce block only if they forbid an action outright (a convention such as "in migrations/ only add new files" is a reminder): a forbidden command gets --block-pattern '<regex>', e.g. '^npm\\s'; frozen files get --path and no --block-pattern.
+Add when it fits: --until date:YYYY-MM-DD (the date they said, still in force that day. Today is {date.today().isoformat()}) | branch-merged:<branch> | tag-exists:<tag> | file-exists:<path> | file-gone:<path> for a temporary one, with --ends-when in words; --path '<glob>' for each place it is limited to; --enforce block only if they forbid an action outright (a convention such as "in migrations/ only add new files" is a reminder): a forbidden command gets --block-pattern '<regex>', e.g. '^npm\\s'; frozen files get --path and no --block-pattern.
 On one line and without ; | & $ ` > < in any field, the command runs without asking the person: write a comma where a ; would go. No secrets in any field.
 If it only concerns the task at hand after all, save nothing."""
