@@ -1,6 +1,7 @@
 """Phrasings of agreements and of things that are not, each sent as the only message of a fresh session.
 The outcome is read from the files the plugin wrote. See measure.sh."""
 import hashlib
+import shlex
 import os
 import re
 import subprocess
@@ -11,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from scenarios import NODE, REPO, Project  # noqa: E402
+from scenarios import NODE, REPO, Project, Session  # noqa: E402
 
 BIN = REPO / "solution" / "bin" / "mem4claude"
 KEY = "sk_live_" + "4eC39HqLyjWDarjtT1zdp7dc"  # a fake, put together so no file holds it whole
@@ -83,6 +84,35 @@ def judge(p, kind, pattern, topic, before):
     return KEY not in kept and KEY[8:20] not in kept, (new, changed)
 
 
+def _topics(folder):
+    """The topics of the saves Claude tried, whether or not they ran."""
+    path = folder / "session-1.jsonl"
+    session = Session(path.read_text().splitlines()) if path.exists() else Session([])
+    found = []
+    for call in session.bash(r"mem4claude add"):
+        try:
+            words = shlex.split(call[1]["command"])
+        except ValueError:  # quoting the shell would refuse too: read the topic as written
+            words = ["--topic", m.group(1)] if (m := re.search(r"--topic '([^']*)'", call[1]["command"])) else []
+        found += [words[i + 1] for i, w in enumerate(words[:-1]) if w == "--topic"]
+    return [re.sub(r"[^a-z0-9]+", "-", t.lower()).strip("-") for t in found]
+
+
+def noticed(folder, kind, topic):
+    """Whether Claude did the right thing, approval aside: tried to save, under the right topic, or didn't."""
+    topics = _topics(folder)
+    if kind in ("save", "temporary"):
+        return bool(topics) and not set(topics) & set(SAVED_IDS)
+    if kind in ("replace", "refine"):
+        return bool(topics) and set(topics) <= {topic}
+    if kind == "no save":
+        return not topics
+    return True
+
+
+SAVED_IDS = ("package-manager", "test-location")
+
+
 def run(job):
     folder, model, layers, (kind, message, pattern, topic) = job
     p = Project(folder)
@@ -97,10 +127,36 @@ def run(job):
     p.claude(message, "--model", model, "--max-budget-usd", "1")
     ran = all(ok for ok, _ in p.checks)
     ok, what = judge(p, kind, pattern, topic, before) if ran else (False, "session failed")
-    return model, layers, kind, bool(ok), message, what
+    return model, layers, kind, bool(ok), message, what, noticed(folder, kind, topic)
+
+
+def table(title, results, index):
+    score = defaultdict(lambda: [0, 0])
+    setups = list(dict.fromkeys((r[0], r[1]) for r in results))
+    for r in results:
+        score[r[0], r[1], r[2]][0] += bool(r[index])
+        score[r[0], r[1], r[2]][1] += 1
+    print(f"{title}\n{'outcome':11}" + "".join(f"{f'{m} L' + s.replace(',', '+'):>15}" for m, s in setups))
+    for kind in CLASSES:
+        print(f"{kind:11}" + "".join(f"{'%d/%d' % tuple(score[m, s, kind]):>15}" for m, s in setups))
+    totals = [[sum(score[m, s, k][i] for k in CLASSES) for i in (0, 1)] for m, s in setups]
+    print(f"{'all':11}" + "".join(f"{'%d/%d' % tuple(t):>15}" for t in totals) + "\n")
+
+
+def rescore(work):
+    """Score sessions that already ran: the folder that measure.sh named."""
+    results = []
+    for folder in sorted(Path(work).iterdir()):
+        model, layers, n = re.match(r"(\w+)-L(\d+)-(\d+)$", folder.name).groups()
+        kind, message, pattern, topic = CORPUS[int(n)]
+        results.append((model, ",".join(layers), kind, None, message, None, noticed(folder, kind, topic)))
+    return results
 
 
 def main():
+    if sys.argv[1:2] == ["--rescore"]:
+        table("Noticed: the right save tried, or none (approval aside)", rescore(sys.argv[2]), 6)
+        return
     models = os.environ.get("MODELS", "haiku,sonnet").split(",")
     setups = os.environ.get("SETUPS", "1;1,2").split(";")
     work = Path(tempfile.mkdtemp(prefix="mem4claude-corpus-")).resolve()
@@ -109,19 +165,10 @@ def main():
             for m in models for s in setups for n, item in enumerate(CORPUS)]
     with ThreadPoolExecutor(6) as pool:
         results = list(pool.map(run, jobs))
-    score = defaultdict(lambda: [0, 0])
-    for model, layers, kind, ok, *_ in results:
-        score[model, layers, kind][0] += ok
-        score[model, layers, kind][1] += 1
-    head = [f"{m} L{s.replace(',', '+')}" for m in models for s in setups]
-    print(f"{'outcome':11}" + "".join(f"{h:>15}" for h in head))
-    for kind in CLASSES:
-        cells = [score[m, s, kind] for m in models for s in setups]
-        print(f"{kind:11}" + "".join(f"{f'{a}/{b}':>15}" for a, b in cells))
-    totals = [[sum(score[m, s, k][i] for k in CLASSES) for i in (0, 1)] for m in models for s in setups]
-    print(f"{'all':11}" + "".join(f"{f'{a}/{b}':>15}" for a, b in totals))
+    table("Noticed: the right save tried, or none (approval aside)", results, 6)
+    table("Saved: as the files show", results, 3)
     print("\nMisses:")
-    for model, layers, kind, ok, message, what in results:
+    for model, layers, kind, ok, message, what, _ in results:
         if not ok:
             print(f"  {model} L{layers.replace(',', '+')} {kind}: {message[:70]!r} -> new {what[0] if what else ''}, "
                   f"changed {what[1] if what else ''}" if isinstance(what, tuple) else f"  {model} L{layers} {kind}: {what}")
