@@ -4,6 +4,7 @@ This only spots candidates, with no model call. Claude judges whether it really 
 """
 import re
 
+from .. import turns
 from ..dispatch import context
 from ..store import Store
 
@@ -76,9 +77,11 @@ def find_cue(prompt):
 def handle(payload):
     prompt = payload.get("prompt") or ""
     # Reports from background agents come through this event too, and nobody typed those.
-    if prompt.lstrip().startswith(("<task-notification", "/mem4claude")):
+    if prompt.lstrip().startswith("<task-notification"):
         return {}
-    if not find_cue(prompt):
+    has_cue = not prompt.lstrip().startswith("/mem4claude") and bool(find_cue(prompt))
+    turns.heard(payload, has_cue)
+    if not has_cue:
         return {}
     return context("UserPromptSubmit", _text(Store(payload["project_root"]).all()))
 
