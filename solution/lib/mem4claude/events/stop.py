@@ -1,5 +1,13 @@
-"""Not built yet."""
+"""End of a turn: if someone stated an agreement and nothing was saved, ask about it, once."""
+from .. import turns
 
 
 def handle(payload):
-    return {}
+    if payload.get("agent_id"):
+        return {}
+    unsaved = turns.end(payload)
+    if not unsaved or payload.get("stop_hook_active"):
+        return {}
+    return {"decision": "block", "reason":
+            "mem4claude: this turn's message may hold a lasting agreement, and no rule was saved. If later sessions need "
+            "it, save it now with `mem4claude add`. If it only concerns the task at hand, just finish; no need to explain."}

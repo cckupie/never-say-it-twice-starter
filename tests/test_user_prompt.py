@@ -75,7 +75,8 @@ def test_context_asks_for_every_field_and_names_known_topics(project, run_hook):
 
 def test_the_prompt_is_not_kept(project, run_hook):
     run_hook("UserPromptSubmit", {"prompt": "From now on yarn only."})
-    assert not (project.root / ".claude").exists()
+    kept = "".join(p.read_text() for p in (project.root / ".claude").rglob("*") if p.is_file())
+    assert "yarn" not in kept and "now on" not in kept
 
 
 def test_context_asks_for_rules_in_english(run_hook):
