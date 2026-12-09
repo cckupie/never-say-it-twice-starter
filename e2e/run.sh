@@ -2,6 +2,7 @@
 # End-to-end: real Claude sessions with only the plugin loaded, through ../try-plugin. Uses your Claude usage.
 #   e2e/run.sh                 every scenario, once
 #   e2e/run.sh remember block  only these
+#   RUNS=3 e2e/run.sh          each of them three times
 # Each scenario is a fresh git project in a temp folder and two separate sessions: teach, then check.
 # The transcripts stay in the temp folder it names.
 set -euo pipefail

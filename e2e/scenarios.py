@@ -260,8 +260,8 @@ def secret(p):
 SCENARIOS = (remember, expire, stale, scope, learn, clean, block, freeze, secret)
 
 
-def run(scenario, work):
-    p = Project(work / scenario.__name__)
+def run(scenario, folder):
+    p = Project(folder)
     try:
         scenario(p)
     except Exception as e:
@@ -273,17 +273,22 @@ def main(names):
     unknown = set(names) - {s.__name__ for s in SCENARIOS}
     if unknown:
         sys.exit(f"No such scenario: {', '.join(sorted(unknown))}")
+    runs = int(os.environ.get("RUNS", "1"))
     chosen = [s for s in SCENARIOS if not names or s.__name__ in names]
     work = Path(tempfile.mkdtemp(prefix="mem4claude-e2e-")).resolve()
-    print(f"Transcripts: {work}\n")
+    print(f"Transcripts: {work}\n", flush=True)
     failed = False
-    with ThreadPoolExecutor(4) as pool:
-        for scenario, checks in zip(chosen, pool.map(lambda s: run(s, work), chosen)):
-            passed = all(ok for ok, _ in checks)
-            failed |= not passed
-            print(f"{'PASS' if passed else 'FAIL'}  {scenario.__name__}: {scenario.__doc__}")
-            for ok, what in checks:
-                print(f"        {'ok  ' if ok else 'FAIL'}  {what}")
+    with ThreadPoolExecutor(6) as pool:
+        jobs = {s: [pool.submit(run, s, work / f"{s.__name__}-{n}") for n in range(1, runs + 1)] for s in chosen}
+        for scenario, started in jobs.items():
+            results = [job.result() for job in started]
+            passed = sum(all(ok for ok, _ in checks) for checks in results)
+            failed |= passed < runs
+            print(f"{passed}/{runs}  {scenario.__name__}: {scenario.__doc__}")
+            for n, checks in enumerate(results, 1):
+                for ok, what in checks:
+                    if not ok:
+                        print(f"        run {n}: FAIL  {what}")
             sys.stdout.flush()
     return 1 if failed else 0
 
