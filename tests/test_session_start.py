@@ -5,19 +5,26 @@ def test_silent_without_rules(run_hook):
     assert run_hook("SessionStart", {"source": "startup"}) == {}
 
 
-def test_lists_project_wide_active_rules_only(project, run_hook):
+def test_does_not_repeat_project_wide_rules(project, run_hook):
     project.add()
-    project.add(topic="legacy", title="hands off legacy", path="legacy/**")
-    project.add(topic="stale", title="stale one")
-    path = project.store.path("stale")
-    path.write_text(path.read_text().replace('status: "active"', "status: needs-review"))
+    run_hook("Stop")  # shows the receipt of the save
+    assert run_hook("SessionStart", {"source": "startup"}) == {}
+
+
+def test_lists_where_scoped_rules_apply(project, run_hook):
+    project.add()
+    project.add(topic="db", path="migrations/**")
+    project.add(topic="checkout", path=["src/checkout/**", "migrations/**"])
     text = added_context(run_hook("SessionStart", {"source": "startup"}))
-    assert "pnpm only: Use pnpm, never npm. Why: CI checks pnpm-lock.yaml" in text
-    assert "hands off legacy" not in text and "stale one" not in text
+    assert text == "Scoped rules exist for: src/checkout/**, migrations/**"
 
 
 def test_stays_under_the_context_cap(project, run_hook):
-    for i in range(30):
-        project.add(topic=f"topic {i}", rule="word " * 150)
+    for i in range(25):
+        project.add(topic=f"old {i}", title="word " * 30, until="date:2020-01-01")
+        project.add(topic=f"stale {i}", title="word " * 30, path=f"{'long/' * 30}{i}/**")
+        project.store.set_review(f"stale-{i}", "word " * 100)
     text = added_context(run_hook("SessionStart", {"source": "startup"}))
-    assert len(text) < 10000 and "more in that folder" in text
+    assert len(text) < 10000
+    assert "NO LONGER APPLY" in text and "may be out of date" in text and "Scoped rules exist for" in text
+    assert "more in .claude/rules/mem4claude/" in text

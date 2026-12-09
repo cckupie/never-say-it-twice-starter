@@ -27,5 +27,9 @@ def archived(rule, reason):
     return f'{PREFIX}{verb} "{_short(rule.title, 60)}"'
 
 
+def needs_review(rule):
+    return f'{PREFIX}"{_short(rule.title, 60)}" may be out of date: {_short(rule.review)}'
+
+
 def blocked(rule):
     return f'{PREFIX}blocked by "{_short(rule.title, 60)}" · why: {_short(rule.why)}'

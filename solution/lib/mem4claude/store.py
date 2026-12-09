@@ -30,6 +30,9 @@ SECTIONS = (("Rule", "rule"), ("Why", "why"), ("Who", "who"), ("When", "when"),
 SCALARS = ("id", "origin", "enforce", "block_pattern", "until", "status")
 LISTS = ("paths", "anchors")
 
+# The line that opens the body of a rule that needs review, around what changed.
+REVIEW = ("NEEDS REVIEW: ", ". Ask the person whether to update or retire this rule before relying on it.")
+
 
 class RuleError(ValueError):
     """The rule can't be saved as given; the message says what to change."""
@@ -51,6 +54,7 @@ class Rule:
     block_pattern: str = ""
     until: str = ""
     status: str = "active"
+    review: str = ""  # what changed, if it needs review
     paths: List[str] = field(default_factory=list)
     anchors: List[str] = field(default_factory=list)
 
@@ -86,7 +90,7 @@ def render(rule):
             out.append(f"{key}: {_quote(getattr(rule, key))}")
     if rule.anchors:
         out += ["anchors:"] + [f"  - {_quote(v)}" for v in rule.anchors]
-    out += ["---", "", f"# {rule.title}"]
+    out += ["---", ""] + ([REVIEW[0] + rule.review + REVIEW[1], ""] if rule.review else []) + [f"# {rule.title}"]
     for heading, attr in SECTIONS:
         text = getattr(rule, attr)
         if attr == "source":
@@ -141,6 +145,8 @@ def parse(text, rule_id):
             found[attr] = []
         elif line.startswith("# ") and attr is None:
             rule.title = line[2:].strip()
+        elif line.startswith(REVIEW[0]) and attr is None:
+            rule.review = line[len(REVIEW[0]):].replace(REVIEW[1], "").strip()
         elif attr:
             found[attr].append(re.sub(r"^> ?", "", line) if attr == "source" else line)
     for attr, lines in found.items():
@@ -197,6 +203,9 @@ class Store:
         self._clean(rule)
         self._validate(rule)
         old = self.get(rule.id)
+        if old and old.status == "needs-review" and rule.status == "active":
+            self.set_review(rule.id, "")  # saving it again settles the review
+            old = self.get(rule.id)
         if old and {**vars(old), "when": ""} == {**vars(rule), "when": ""}:
             return "unchanged"
         if old:
@@ -205,6 +214,26 @@ class Store:
         outcome = "replaced" if old else "saved"
         self.log(outcome, rule.id)
         return outcome
+
+    def set_review(self, rule_id, review):
+        """Mark a rule as needing review, saying what changed, or take the mark off with "". The file stays
+        in place, with whatever a person added to it."""
+        path = self.path(rule_id)
+        text = path.read_text(encoding="utf-8")
+        review = " ".join(redact(review, env_values(self.root)).split()).rstrip(".")
+        status = f'status: "{"needs-review" if review else "active"}"'
+        m = re.match(r"---\n(.*?)\n---\n?(.*)\Z", text, re.S)
+        front, body = m.groups() if m else ("", text)
+        front, found = re.subn(r"^status:.*$", status, front, flags=re.M)
+        if not found:
+            front = f"{front}\n{status}".lstrip()
+        intro = re.match(r"(?:(?!#).*\n)*", body).group()  # what comes before the first heading
+        body = re.sub(rf"^{REVIEW[0]}.*\n+", "", intro, flags=re.M) + body[len(intro):]
+        mark = REVIEW[0] + review + REVIEW[1] + "\n\n" if review else ""
+        new = f"---\n{front}\n---\n\n{mark}" + body.lstrip("\n")
+        if new != text:
+            _write(path, new)
+            self.log("needs-review" if review else "active", rule_id)
 
     def archive(self, rule_id, reason="archived"):
         """Take a rule out of use. Returns it, or None if there is no such rule."""
@@ -227,7 +256,7 @@ class Store:
                              ("block-pattern", [rule.block_pattern]), ("anchors", rule.anchors)):
             if any(redact(v, known) != v for v in values):
                 raise RuleError(f"{name} looks like it holds a secret: leave the secret out")
-        for attr in ("title", *(a for _, a in SECTIONS)):
+        for attr in ("title", "review", *(a for _, a in SECTIONS)):
             text = redact(getattr(rule, attr), known).strip()
             if attr != "source":
                 text = " ".join(text.split())
