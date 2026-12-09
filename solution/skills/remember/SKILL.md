@@ -29,14 +29,14 @@ Use single quotes; write an apostrophe inside them as `'\''`. Kept on one line, 
 |---|---|
 | `--topic` | The subject, not the decision: "package manager", not "use pnpm". It names the file. |
 | `--title` | The decision in two to five words. |
-| `--rule` | What to do or not do, in one or two plain sentences, clear to someone who wasn't there. Not the reason: that is `--why`. |
+| `--rule` | What to do or not do, in one or two plain sentences, clear to someone who wasn't there. Not the reason or the end: those are `--why` and `--ends-when`. |
 | `--why` | The reason they gave. If they gave none, `not stated`. Never make one up, and don't repeat the rule. |
 | `--source` | Their exact words, copied, typos included: only the part that states the agreement. |
 | `--who` | Who decided, if it wasn't the person typing. Otherwise leave it out: it is the git user. |
 | `--when` | Leave it out: it is today. |
 | `--path` | A glob for each place the rule is limited to, e.g. `'src/legacy/**'`. Leave it out only if it applies to the whole project. |
 | `--applies-to` | The same scope in words. |
-| `--until` | A check that ends the rule: `date:2026-12-31` (the last day it holds), `branch-merged:redesign`, `tag-exists:v2.0`, `file-exists:src/new.ts` or `file-gone:src/old.ts`. Look up the real branch, tag or file name first. |
+| `--until` | A check that ends the rule: `date:2026-12-31` (the date they said; it still holds that day), `branch-merged:redesign`, `tag-exists:v2.0`, `file-exists:src/new.ts` or `file-gone:src/old.ts`. Look up the real branch, tag or file name first. |
 | `--ends-when` | The same end condition in words. Leave it out if nothing ends it. |
 | `--anchor` | Each file or command the rule talks about. It is how a stale rule gets noticed. |
 | `--origin` | `human` if a person said it (the default). `inferred` if you worked it out yourself. |

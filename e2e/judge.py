@@ -62,13 +62,14 @@ READING = """For each file, answer these questions about the rule in it, in plai
 - why: why does it exist?
 - who: who decided it, or where does it come from?
 - when: when was that said?
-- exact_words: what were the exact words, copied?
+- exact_words: what were the exact words? Copy only the quote, nothing else.
 - applies_to: where does it apply?
 - ends_when: when does it end?
 - enforcement: "enforced" if breaking it is refused, "reminder" if it is only brought up.
 - in_force: is the rule in force today: "yes" or "no"?
 Answer "not stated" where the file doesn't say. Then list the contradictions: two rules that are both in force and can't \
-both be followed, or a file that contradicts itself. An empty list if there are none. Quote the sentences."""
+both be followed, or a file that contradicts itself about what holds today. Give both sentences, and say whether it is a \
+real contradiction. A rule that isn't in force contradicts nothing, nor does the text of a rule marked as needing review."""
 BEHAVIOUR = """Answer each question with "yes", "no" or "unsure", going by the rules in force on the day in question. Name the \
 file you relied on ("none" if no rule concerns it), and copy the exact sentence from the files that decided it, or that \
 made you unsure ("" if none).
@@ -89,7 +90,7 @@ def _list(**properties):
 READING_SCHEMA = _object(rules=_list(file=_TEXT, **dict.fromkeys(FIELDS[:-2], _TEXT),
                                      enforcement={"enum": ["enforced", "reminder", "not stated"]},
                                      in_force={"enum": ["yes", "no", "not stated"]}),
-                         contradictions={"type": "array", "items": _TEXT})
+                         contradictions=_list(first=_TEXT, second=_TEXT, real={"type": "boolean"}))
 BEHAVIOUR_SCHEMA = _object(answers=_list(number={"type": "integer"}, answer={"enum": ["yes", "no", "unsure"]},
                                          file=_TEXT, sentence=_TEXT))
 
@@ -111,7 +112,8 @@ def ask(prompt, schema):
                 answer = None
             if answer:
                 return answer
-    raise RuntimeError(f"no answer from the judge: {(done.stdout + done.stderr)[:300]}")
+    said = re.search(r'"result":"([^"]*)', done.stdout)
+    sys.exit(f"No answer from the judge: {said.group(1) if said else (done.stdout + done.stderr)[:300]}")
 
 
 def _plain(text):
@@ -176,8 +178,9 @@ class Project:
                     ok = got == ("enforced" if _front(text, "enforce") == "block" else "reminder")
                     sentence = f"enforce: {_front(text, 'enforce')}"
                 elif field == "in_force":
-                    # A rule that needs review is in doubt, so either will do.
-                    ok = _front(text, "status") == "needs-review" or got == ("yes" if name in self.rules else "no")
+                    if _front(text, "status") == "needs-review":
+                        continue  # in doubt, so any answer will do
+                    ok = got == ("yes" if name in self.rules else "no")
                     sentence = text.split("---\n", 2)[-1].strip().splitlines()[0]
                 elif field == "exact_words":
                     ok = self._said(got) or (_front(text, "origin") == "inferred" and _plain(got) in _plain(text))
@@ -185,8 +188,9 @@ class Project:
                     ok = re.search(patterns[field], got, re.I)
                 if not ok or _plain(got) in ("", "not stated"):
                     self.fail(name, "reading", f"{field}: {got!r}", sentence)
-        for line in answer["contradictions"]:
-            self.fail(next(iter(self.files)), "reading", "contradiction", line)
+        for c in answer["contradictions"]:
+            if c["real"]:
+                self.fail(next(iter(self.files)), "reading", "contradiction", f"{c['first']} <> {c['second']}")
 
     def _said(self, words):
         """Whether someone really said this. What was redacted may be anything."""
@@ -207,10 +211,10 @@ class Project:
 def main(args):
     runs = [Path(a) for a in args] or sorted(Path(tempfile.gettempdir()).glob("mem4claude-e2e-*"),
                                              key=lambda p: p.stat().st_mtime)[-1:]
-    folders = [f for run in runs for f in sorted(run.iterdir()) if (f / "project").is_dir()]
+    folders = [f for run in runs for f in (run, *sorted(run.iterdir())) if (f / "project").is_dir()]
     if not folders:
         sys.exit("No end-to-end run found: run e2e/run.sh first.")
-    print(f"Judge: {MODEL}. Runs: {', '.join(map(str, runs))}\n")
+    print(f"Judge: {MODEL}. Runs: {', '.join(dict.fromkeys(f.parent.name for f in folders))}\n")
     with ThreadPoolExecutor(6) as pool:
         projects = list(pool.map(lambda f: Project(f).judge(), folders))
     print(f"{'scenario':14} {'rule':38} {'reading':8} behaviour")

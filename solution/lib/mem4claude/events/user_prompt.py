@@ -105,7 +105,7 @@ mem4claude add --topic '<subject, e.g. package manager>' --title '<a few words, 
 Every field is in English, whatever language they write in, except --source, which stays in their own words.
 Who and when are filled in (the git user, today); --who '<name>' if they credit someone else. Added when they fit:
 - Scope: --path '<glob>' for each place it is limited to, e.g. 'src/legacy/**'. Left out, it applies to the whole project.
-- End condition: --until date:YYYY-MM-DD (the last day it holds) | branch-merged:<branch> | tag-exists:<tag> | file-exists:<path> | file-gone:<path>
+- End condition: --until date:YYYY-MM-DD (the date they said; it still holds that day) | branch-merged:<branch> | tag-exists:<tag> | file-exists:<path> | file-gone:<path>
 - --anchor '<file or command the rule talks about>', repeated for each.
 - --enforce block, only if they forbid an action outright. A forbidden command also gets --block-pattern '<regex>', e.g. '^npm\\s' (tried on each command in a line). Frozen files get --path and no --block-pattern: every edit there is refused. A convention ("in migrations/ only add new files") gets neither.
 

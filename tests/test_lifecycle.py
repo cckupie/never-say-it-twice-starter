@@ -235,7 +235,7 @@ def test_file_gone_marks_the_rule_in_place(project):
     text = project.store.path("package-manager").read_text()
     body = text.split("---\n", 2)[2].strip()
     assert body.startswith("NEEDS REVIEW: src/pay.ts is gone. Ask the person whether to update or retire this rule "
-                           "before relying on it.\n\n# pnpm only")
+                           "before relying on it. The text below is from before that change.\n\n# pnpm only")
     assert not project.store.archive_dir.exists()
     assert out["systemMessage"] == '✦ mem4claude: "pnpm only" may be out of date: src/pay.ts is gone'
     assert "src/pay.ts is gone" in added_context(out)

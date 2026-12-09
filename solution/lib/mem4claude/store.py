@@ -36,7 +36,8 @@ _NOTHING = re.compile(r"\W*(?:n/?a|none|null|unknown|tbd|todo|unspecified|becaus
                       r"(?: given)?)?\W*", re.I)
 
 # The line that opens the body of a rule that needs review, around what changed.
-REVIEW = ("NEEDS REVIEW: ", ". Ask the person whether to update or retire this rule before relying on it.")
+REVIEW = ("NEEDS REVIEW: ", ". Ask the person whether to update or retire this rule before relying on it. The text "
+          "below is from before that change.")
 
 
 class RuleError(ValueError):
@@ -102,7 +103,7 @@ def _fill_defaults(rule):
             ("applies_to", "Files in " + ", ".join(rule.paths) if rule.paths else "The whole project", ", ".join(rule.paths)),
             ("ends_when", _ENDS.get(kind, "{}").format(value) if value else "No end condition was given", rule.until)):
         said = getattr(rule, attr).strip(" .")
-        if said == raw or _FILLER.fullmatch(said.lower()):
+        if said == raw or (attr == "ends_when" and kind == "date") or _FILLER.fullmatch(said.lower()):
             setattr(rule, attr, default)
 
 
@@ -267,7 +268,7 @@ class Store:
         if old and {**vars(old), "when": ""} == {**vars(rule), "when": ""}:
             return "unchanged"
         if old:
-            self._move_to_archive(rule.id, superseded_by=rule.id)
+            self._move_to_archive(rule.id, f"superseded by {rule.id}")
         _write(self.path(rule.id), render(rule))
         outcome = "replaced" if old else "saved"
         self.log(outcome, rule.id)
@@ -297,21 +298,22 @@ class Store:
         """Take a rule out of use. Returns it, or None if there is no such rule."""
         if not self.get(rule_id):
             return None
-        rule = self.archived(self._move_to_archive(slugify(rule_id)))  # the cleaned one, so receipts are clean too
+        why = "its end condition was met" if reason == "expired" else "it was ended by hand"
+        rule = self.archived(self._move_to_archive(slugify(rule_id), why))  # the cleaned one, so receipts are clean too
         self.log(reason, rule.id)
         return rule
 
-    def _move_to_archive(self, rule_id, superseded_by=""):
+    def _move_to_archive(self, rule_id, why):
         """Returns the id it has there. A person may have put a secret in the file by hand: that is not kept."""
         known = env_values(self.root)
         clean_id = slugify(redact(rule_id, known))
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        now = datetime.now(timezone.utc)
         text = redact(self.path(rule_id).read_text(encoding="utf-8", errors="replace"), known)
-        if superseded_by:
-            # Right below the frontmatter: parse() skips what comes before the first section.
-            front = re.match(r"(?:---\n.*?\n---\n)?", text, re.S).end()
-            text = f"{text[:front]}\nsuperseded by {superseded_by}\n{text[front:]}"
-        _write(self.archive_dir / f"{clean_id}--{stamp}.md", text)
+        # Right below the frontmatter: parse() skips what comes before the first section.
+        front = re.match(r"(?:---\n.*?\n---\n)?", text, re.S).group()
+        note = f"ARCHIVED on {datetime.now():%Y-%m-%d}, no longer in force: {why}."
+        text = re.sub(r"^status:.*$", 'status: "archived"', front, flags=re.M) + f"\n{note}\n" + text[len(front):]
+        _write(self.archive_dir / f"{clean_id}--{now:%Y%m%dT%H%M%S%fZ}.md", text)
         self.path(rule_id).unlink()
         return clean_id
 

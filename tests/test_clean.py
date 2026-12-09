@@ -38,7 +38,9 @@ def test_a_hand_written_file_without_frontmatter_can_be_superseded(project):
 def test_a_rule_that_only_ends_is_not_superseded(project, reason):
     project.store.save(make())
     project.store.archive("package-manager", reason)
-    assert "superseded" not in archived_text(project)[0]
+    text, = archived_text(project)
+    assert "superseded" not in text and 'status: "archived"' in text and "active" not in text
+    assert "no longer in force: " + {"archived": "it was ended by hand", "expired": "its end condition was met"}[reason] in text
 
 
 def test_an_inferred_rule_cannot_replace_one_a_person_stated(project):
@@ -67,7 +69,7 @@ def headings(text):
     ({}, "The whole project", "No end condition was given"),
     (dict(applies_to="the whole repository", ends_when="no end condition"), "The whole project", "No end condition was given"),
     (dict(paths=["a/**", "b/**"], until="tag-exists:v2"), "Files in a/**, b/**", "When the tag v2 exists"),
-    (dict(until="date:2099-01-01", ends_when="date:2099-01-01"), "The whole project", "After 2099-01-01"),
+    (dict(until="date:2099-01-01", ends_when="On New Year"), "The whole project", "After 2099-01-01"),
     (dict(until="branch-merged:redesign"), "The whole project", "When the branch redesign is merged"),
     (dict(applies_to="Every install", ends_when="Maria is back"), "Every install", "Maria is back"),
 ])
