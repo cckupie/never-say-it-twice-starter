@@ -149,7 +149,8 @@ def _text(sentence, store, known):
     why = redact(_reason(sentence), known)
     topic = _quote(same.id) if same else "'<subject, e.g. package manager>'"
     command = (f"mem4claude add --topic {topic} --title '<a few words>' --rule '<what to do or not do>' "
-               f"--why {_quote(why) if why else chr(39) + '<their reason, or: not stated>' + chr(39)} --source {_quote(said)}")
+               f"--why {_quote(why) if why else chr(39) + '<their reason, or: not stated>' + chr(39)} --source {_quote(said)}"
+               " --who '<the person or team who decided it, if the message names one>'")
     if same:
         replaces = (f"It is about the same subject as the saved rule {same.id} ({same.title}): keep --topic {_quote(same.id)} "
                     "so that it replaces that rule, and write the rule as it stands now. Never save a second rule on it.")

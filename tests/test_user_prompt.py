@@ -109,7 +109,7 @@ def test_an_unsure_one_is_left_to_the_session_and_asked_about_at_the_end(run_hoo
 def test_the_command_carries_their_words_and_reason(run_hook):
     text = added_context(run_hook("UserPromptSubmit", {"prompt": "Fix the header. From now on we use Vitest, because Jest is slow."}))
     assert "--source 'From now on we use Vitest, because Jest is slow.'" in text
-    assert "--why 'Jest is slow'" in text
+    assert "--why 'Jest is slow'" in text and "--who '" in text
 
 
 @pytest.mark.parametrize("prompt", ["From now on yarn only, the CI image has yarn.", "Going forward we switched to bun.",

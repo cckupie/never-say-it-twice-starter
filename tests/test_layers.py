@@ -14,7 +14,7 @@ def all_layers(project):
 def test_every_session_and_every_compaction_gets_the_standing_instruction(all_layers, source):
     text = added_context(all_layers.run_hook("SessionStart", {"source": source}))
     assert text.startswith("mem4claude keeps this project's lasting agreements.")
-    assert len(text.split()) < 130 and "mem4claude add" in text and "Saved topics: none yet." in text
+    assert len(text.split()) < 130 and "mem4claude add" in text and "--who" in text and "Saved topics: none yet." in text
 
 
 def test_it_names_the_saved_topics_and_comes_before_the_report(all_layers):
