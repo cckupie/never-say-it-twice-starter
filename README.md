@@ -9,7 +9,7 @@ claude plugin marketplace add cckupie/never-say-it-twice-starter
 claude plugin install mem4claude@mem4claude
 ```
 
-Or inside Claude Code: `/plugin marketplace add cckupie/never-say-it-twice-starter`, then `/plugin install mem4claude@mem4claude`. It needs `python3` (3.9 or later, standard library only) and `git`.
+Or in one command inside Claude Code: `/plugin install mem4claude --marketplace cckupie/never-say-it-twice-starter`. It needs `python3` (3.9 or later, standard library only) and `git`.
 
 ## The six jobs
 
@@ -44,7 +44,7 @@ Tested by `tests/test_secrets.py` (760 cases): every hook and CLI command is dri
 
 `solution/` makes **none**: no network access and no model calls. It is plain Python (standard library) plus `git`. Noticing agreements is done by the session's own Claude, through the standing instruction and hook text.
 
-The scripts in `e2e/` call `claude -p` for testing only: `run.sh` (scenarios, two real sessions each), `measure.sh` (a corpus of phrasings, per layer and model) and `judge.sh` (a small model reads only the rule files and must tell what was agreed). They use your own Claude usage.
+The scripts in `e2e/` call `claude -p` for testing only: `run.sh` (scenarios, two real sessions each), `measure.sh` (a corpus of phrasings, per layer and model), `phrasing/run.py` (two sessions per phrasing, part of it held out) and `judge.sh` (a small model reads only the rule files and must tell what was agreed). They use your own Claude usage.
 
 ## Its own command runs without asking
 
@@ -62,7 +62,7 @@ The `remember` skill explains every field to Claude.
 
 ## Known limits
 
-- Agreements are noticed by the session's own model: code is sure only of clear English phrasings, the rest relies on the standing instruction. In our corpus runs (one session per message, `e2e/measure.sh`) Claude tried the right save 21 of 21 times on Haiku and on Sonnet; fewer were saved without a person, because saves with `;` in a sentence waited for an approval.
+- Agreements are noticed by the session's own model: code is sure only of clear English phrasings, the rest relies on the standing instruction. On Haiku, `e2e/phrasing/` scored 16 of 16 on the lines it was tuned on and 8 of 8 on held-out lines, one run each: a small sample. A save with `;` in its text is sent back for a comma rather than left waiting for an approval.
 - A reminder for a scoped rule reaches Claude with the result of the first tool call there, not before it. That is why frozen paths are denied outright.
 - Bash can still write to a frozen file (`sed -i`); it gets the rule as context, not a denial.
 - Contradictions with CLAUDE.md and duplicate topics are found by word matching; other wording can slip through.
