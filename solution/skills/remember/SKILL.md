@@ -18,22 +18,12 @@ Save what a later session would get wrong without knowing it. Don't save a reque
 2. Run `mem4claude add`, once per agreement:
 
 ```bash
-mem4claude add \
-  --topic 'package manager' \
-  --title 'pnpm only' \
-  --rule 'Use pnpm for every install and script. Never use npm.' \
-  --why 'CI checks pnpm-lock.yaml' \
-  --source 'from now on pnpm only, never npm, because CI checks pnpm-lock.yaml' \
-  --applies-to 'Every install and script in this project' \
-  --ends-when 'No end condition was given' \
-  --anchor pnpm-lock.yaml \
-  --enforce block \
-  --block-pattern '(^|[;&|]\s*)npm\s'
+mem4claude add --topic 'package manager' --title 'pnpm only' --rule 'Use pnpm for every install and script. Never use npm.' --why 'CI checks pnpm-lock.yaml' --source 'from now on pnpm only, never npm, because CI checks pnpm-lock.yaml' --applies-to 'Every install and script in this project' --ends-when 'No end condition was given' --anchor pnpm-lock.yaml --enforce block --block-pattern '^npm\s'
 ```
 
 Write every field in English, whatever language the person writes in. Only `--source` stays in their own words.
 
-Use single quotes; write an apostrophe inside them as `'\''`.
+Use single quotes; write an apostrophe inside them as `'\''`. Kept on one line, with none of ``; | & $ ` > <`` in any field, it runs without asking the person. Never change their words in `--source` for that.
 
 | Field | What it must contain |
 |---|---|
@@ -50,8 +40,8 @@ Use single quotes; write an apostrophe inside them as `'\''`.
 | `--ends-when` | The same end condition in words. |
 | `--anchor` | Each file or command the rule talks about. It is how a stale rule gets noticed. |
 | `--origin` | `human` if a person said it (the default). `inferred` if you worked it out yourself. |
-| `--enforce` | `remind` (the default), or `block` if a person said never, or not to touch something. An inferred rule can't block. |
-| `--block-pattern` | Regex for the commands or file paths that break the rule. Make sure it doesn't match what is allowed: a bare `npm` also matches `pnpm`. |
+| `--enforce` | `remind` (the default), or `block` only if a person forbids an action outright. A convention such as "in migrations/ only add new files" is `remind`. An inferred rule can't block. |
+| `--block-pattern` | With `block`. Forbidden command: a regex for it, tried on each command in a line; a bare `npm` also matches `pnpm`, so `'^npm\s'`. Frozen files: `--path` and no `--block-pattern`, which refuses every edit there. |
 
 3. If it says `not saved`, fix what it names and run it again.
 
