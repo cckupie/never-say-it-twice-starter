@@ -52,7 +52,7 @@ def test_no_env_value_reaches_disk(project):
                        source="always log in with purplemonkey", who="purplemonkey", when="purplemonkey",
                        applies_to="purplemonkey", ends_when="purplemonkey")
     project.run_hook("Stop")
-    assert done.returncode == 0 and "purplemonkey" not in done.stdout
+    assert done.returncode == 2 and "purplemonkey" not in done.stdout + done.stderr
     assert "purplemonkey" not in _everything_kept(project)
 
 

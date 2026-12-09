@@ -5,6 +5,7 @@ import os
 import sys
 
 from . import receipt
+from .redact import env_values, redact
 from .store import Store, find_root
 
 HANDLERS = {"SessionStart": "session_start", "UserPromptSubmit": "user_prompt",
@@ -30,6 +31,14 @@ def _pending_receipts(store):
     return lines
 
 
+def _redact(out, known):
+    """A rule file edited by hand may hold a secret: don't repeat it."""
+    for part in (out, out.get("hookSpecificOutput", {})):
+        for key in ("systemMessage", "reason", "additionalContext", "permissionDecisionReason"):
+            if part.get(key):
+                part[key] = redact(part[key], known)
+
+
 def run(event, stdin=None, stdout=None):
     try:
         payload = json.loads((stdin or sys.stdin.buffer).read())
@@ -46,6 +55,7 @@ def run(event, stdin=None, stdout=None):
         if lines:
             out["systemMessage"] = "\n".join(lines)
         if out:
+            _redact(out, env_values(payload["project_root"]))
             # ASCII-only JSON: safe whatever the terminal's encoding is.
             (stdout or sys.stdout).write(json.dumps(out))
     except Exception:

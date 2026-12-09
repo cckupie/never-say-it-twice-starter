@@ -34,8 +34,17 @@ def _index(rules):
     return "Scoped rules exist for: " + ", ".join(shown) + (f" and {more} more" if more else "")
 
 
+def _forget_deliveries(store, session):
+    """The scoped rules this session was given are gone from its context, so pre_tool has to bring them again."""
+    if session in store.state().get("delivered", {}):
+        with store.edit_state() as state:
+            state.get("delivered", {}).pop(session, None)
+
+
 def handle(payload):
     store = Store(payload["project_root"])
+    if payload.get("source") in ("clear", "compact"):
+        _forget_deliveries(store, payload.get("session_id") or "")
     ended, marked = lifecycle.sweep(store)
     rules = store.all()
     review = [r for r in rules if r.status == "needs-review"]

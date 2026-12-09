@@ -28,3 +28,12 @@ def test_stays_under_the_context_cap(project, run_hook):
     assert len(text) < 10000
     assert "NO LONGER APPLY" in text and "may be out of date" in text and "Scoped rules exist for" in text
     assert "more in .claude/rules/mem4claude/" in text
+
+
+def test_scoped_rules_come_again_after_compaction(project, run_hook):
+    project.add(path="src/**")
+    read = {"tool_name": "Read", "tool_input": {"file_path": str(project.root / "src" / "a.ts")}}
+    assert added_context(run_hook("PreToolUse", read))
+    assert not added_context(run_hook("PreToolUse", read))
+    run_hook("SessionStart", {"source": "compact"})
+    assert added_context(run_hook("PreToolUse", read))

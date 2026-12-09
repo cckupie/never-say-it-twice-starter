@@ -14,7 +14,7 @@ try:
 except ImportError:  # not on Windows; there, parallel hooks are not serialised
     fcntl = None
 
-from .redact import env_values, redact
+from .redact import env_values, has_secret, redact
 
 RULES = Path(".claude/rules/mem4claude")
 DATA = Path(".claude/mem4claude")
@@ -222,14 +222,14 @@ class Store:
         self._validate(rule)
         _fill_defaults(rule)
         old = self.get(rule.id)
+        if old and old.origin == "human" and rule.origin == "inferred":
+            raise RuleError(f'a person stated "{old.title}" ({rule.id}), so an inferred rule can\'t replace it: '
+                            "ask them first")
         if old and old.status == "needs-review" and rule.status == "active":
             self.set_review(rule.id, "")  # saving it again settles the review
             old = self.get(rule.id)
         if old and {**vars(old), "when": ""} == {**vars(rule), "when": ""}:
             return "unchanged"
-        if old and old.origin == "human" and rule.origin == "inferred":
-            raise RuleError(f'a person stated "{old.title}" ({rule.id}), so an inferred rule can\'t replace it: '
-                            "ask them first")
         if old:
             self._move_to_archive(rule.id, superseded_by=rule.id)
         _write(self.path(rule.id), render(rule))
@@ -259,32 +259,36 @@ class Store:
 
     def archive(self, rule_id, reason="archived"):
         """Take a rule out of use. Returns it, or None if there is no such rule."""
-        rule = self.get(rule_id)
-        if rule:
-            self._move_to_archive(rule.id)
-            self.log(reason, rule.id)
+        if not self.get(rule_id):
+            return None
+        rule = self.archived(self._move_to_archive(slugify(rule_id)))  # the cleaned one, so receipts are clean too
+        self.log(reason, rule.id)
         return rule
 
     def _move_to_archive(self, rule_id, superseded_by=""):
-        self.archive_dir.mkdir(parents=True, exist_ok=True)
+        """Returns the id it has there. A person may have put a secret in the file by hand: that is not kept."""
+        known = env_values(self.root)
+        clean_id = slugify(redact(rule_id, known))
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-        target = self.archive_dir / f"{rule_id}--{stamp}.md"
-        os.replace(str(self.path(rule_id)), str(target))
+        text = redact(self.path(rule_id).read_text(encoding="utf-8", errors="replace"), known)
         if superseded_by:
             # Right below the frontmatter: parse() skips what comes before the first section.
-            text = target.read_text(encoding="utf-8")
             front = re.match(r"(?:---\n.*?\n---\n)?", text, re.S).end()
-            _write(target, f"{text[:front]}\nsuperseded by {superseded_by}\n{text[front:]}")
+            text = f"{text[:front]}\nsuperseded by {superseded_by}\n{text[front:]}"
+        _write(self.archive_dir / f"{clean_id}--{stamp}.md", text)
+        self.path(rule_id).unlink()
+        return clean_id
 
     def _clean(self, rule):
-        """Take secrets out, and keep every field from breaking the file's layout."""
+        """Refuse secrets, and keep every field from breaking the file's layout."""
         known = env_values(self.root)
-        # Fields that have to keep working as they are can't be patched, only refused.
+        texts = ("title", "review", *(a for _, a in SECTIONS))
         for name, values in (("topic", [rule.id]), ("until", [rule.until]), ("paths", rule.paths),
-                             ("block-pattern", [rule.block_pattern]), ("anchors", rule.anchors)):
-            if any(redact(v, known) != v for v in values):
+                             ("block-pattern", [rule.block_pattern]), ("anchors", rule.anchors),
+                             *((a.replace("_", "-"), [getattr(rule, a)]) for a in texts)):
+            if any(has_secret(v, known) for v in values):
                 raise RuleError(f"{name} looks like it holds a secret: leave the secret out")
-        for attr in ("title", "review", *(a for _, a in SECTIONS)):
+        for attr in texts:  # again, as a second net
             text = redact(getattr(rule, attr), known).strip()
             if attr != "source":
                 text = " ".join(text.split())

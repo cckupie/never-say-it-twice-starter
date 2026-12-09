@@ -4,7 +4,8 @@ import subprocess
 import sys
 from datetime import date
 
-from . import dispatch, lifecycle, receipt
+from . import clean, dispatch, lifecycle, receipt
+from .redact import env_values, redact
 from .store import ENFORCE, ORIGINS, Rule, RuleError, Store, find_root
 
 
@@ -17,8 +18,13 @@ def _git_user(root):
         return ""
 
 
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):  # it repeats what was typed
+        super().error(redact(message, env_values(find_root())))
+
+
 def _parser():
-    parser = argparse.ArgumentParser(prog="mem4claude", description="Project memory for Claude Code.")
+    parser = _Parser(prog="mem4claude", description="Project memory for Claude Code.")
     sub = parser.add_subparsers(dest="command", required=True)
 
     add = sub.add_parser("add", help="save a rule; the same topic again replaces it")
@@ -59,6 +65,9 @@ def _add(args, store):
         applies_to=args.applies_to or ", ".join(args.paths) or "The whole project",
         ends_when=args.ends_when or args.until or "No end condition was given")
     try:
+        same = clean.find_duplicate(store, rule)
+        if same:
+            rule.id = same.id  # one file per subject; saving archives the old version
         outcome = store.save(rule)
     except RuleError as e:
         print(f"mem4claude: not saved: {e}", file=sys.stderr)
@@ -70,23 +79,26 @@ def _add(args, store):
         store.queue_receipt(outcome, rule.id)
         print(receipt.saved(rule, outcome == "replaced"))
         print(store.path(rule.id).relative_to(store.root))
+    contradictions = clean.find_contradictions(store.root, rule)
+    if contradictions:
+        print(contradictions)
     return 0
 
 
 def _list(store):
-    rules = store.all()
+    rules, known = store.all(), env_values(store.root)
     if not rules:
         print("No rules yet.")
     for r in rules:
         until = f" · until {r.until}" if r.until else ""
-        print(f"{r.id}: {r.title} · {receipt.scope(r)} · {r.origin} · {r.enforce} · {r.status}{until}")
+        print(redact(f"{r.id}: {r.title} · {receipt.scope(r)} · {r.origin} · {r.enforce} · {r.status}{until}", known))
     return 0
 
 
 def _archive(rule_id, store):
     rule = store.archive(rule_id)
     if not rule:
-        print(f"mem4claude: no rule called {rule_id}", file=sys.stderr)
+        print(f"mem4claude: no rule called {redact(rule_id, env_values(store.root))}", file=sys.stderr)
         return 1
     store.queue_receipt("archived", rule.id)
     print(receipt.archived(rule, "archived"))

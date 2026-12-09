@@ -44,6 +44,7 @@ Use single quotes; write an apostrophe inside them as `'\''`. Kept on one line, 
 | `--block-pattern` | With `block`. Forbidden command: a regex for it, tried on each command in a line; a bare `npm` also matches `pnpm`, so `'^npm\s'`. Frozen files: `--path` and no `--block-pattern`, which refuses every edit there. |
 
 3. If it says `not saved`, fix what it names and run it again.
+4. If it names a line in CLAUDE.md that contradicts the rule, propose replacing that line. Don't add a new one.
 
 ## End it
 

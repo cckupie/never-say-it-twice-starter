@@ -60,3 +60,23 @@ def test_hooks_json_covers_the_five_events():
     assert set(hooks) == set(HANDLERS)
     for event, groups in hooks.items():
         assert groups[0]["hooks"][0]["command"] == f'python3 "${{CLAUDE_PLUGIN_ROOT}}/bin/mem4claude" hook {event}'
+
+
+def test_the_same_subject_under_another_name_stays_one_file(project):
+    project.add()
+    done = project.add(topic="package managers", title="npm again", rule="Use npm, never pnpm.")
+    assert done.returncode == 0, done.stderr
+    assert [r.id for r in project.store.all()] == ["package-manager"]
+    assert "npm again" == project.store.get("package-manager").title
+
+
+def test_a_contradicting_line_in_claude_md_is_named(project):
+    project.write("CLAUDE.md", "# App\n\nUse npm for installs.\n")
+    assert "Use npm for installs." in project.add().stdout
+
+
+def test_an_inferred_rule_does_not_settle_a_persons_rule(project):
+    project.add()
+    project.store.set_review("package-manager", "pnpm-lock.yaml is gone")
+    assert project.add(origin="inferred", title="other").returncode == 2
+    assert project.store.get("package-manager").status == "needs-review"
