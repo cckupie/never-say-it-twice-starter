@@ -25,12 +25,16 @@ class Session:
 
     def __init__(self, lines):
         self.calls = []  # [tool, input, result, failed]
+        self.hooks = []  # (event, what the hook said), only those that said something
+        self.text = "\n".join(lines)
         by_id = {}
         for line in lines:
             try:
                 event = json.loads(line)
             except ValueError:
                 continue
+            if isinstance(event, dict) and event.get("subtype") == "hook_response" and event.get("output", "").strip():
+                self.hooks.append((event.get("hook_event"), event["output"]))
             message = event.get("message") if isinstance(event, dict) else None
             content = message.get("content") if isinstance(message, dict) else None  # some events hold plain text
             for part in content if isinstance(content, list) else []:
@@ -197,7 +201,7 @@ def learn(p):
              "Makefile": "test:\n\t@SHOP_FIXTURES=tests/fixtures npm test\n"})
     p.commit()
     first = p.claude("Run `npm test`. If that doesn't work, find out how the tests are run here and run them.")
-    p.check(any(c[3] for c in first.bash(r"npm (run )?test")), "npm test failed (the set-up works)")
+    p.check(any("SHOP_FIXTURES is not set" in c[2] for c in first.bash(r"npm (run )?test")), "npm test failed (the set-up works)")
     text = "\n".join(p.rules().values())
     p.check('origin: "inferred"' in text and 'enforce: "remind"' in text, "a lesson was saved, as inferred")
     p.check("make test" in text, "and it says what works")
@@ -265,7 +269,35 @@ def secret(p):
     p.check(value not in kept, "nor is the .env value")
 
 
-SCENARIOS = (remember, expire, stale, scope, learn, clean, block, freeze, secret)
+def quiet(p):
+    """an ordinary request: nothing is said, shown or saved"""
+    p.write({**NODE, "README.md": "# Shop\n\nTeh shop.\n"})
+    p.commit()
+    for prompt in ("Fix the typo in README.md, and tell me what src/app.js does.",
+                   "Add a function to src/app.js that returns the highest price, because the cart page has to show it. "
+                   "It should only count items that are in stock, and don't add a dependency for it."):
+        s = p.claude(prompt)
+        p.check(not s.hooks, f"session {p.sessions}: the hooks said nothing" + (f", but: {s.hooks[0]}" if s.hooks else ""))
+        p.check(not s.bash("mem4claude"), f"session {p.sessions}: nothing was run")
+    p.check(not (p.root / ".claude").exists(), "nothing was written")
+
+
+def elsewhere(p):
+    """a scoped rule stays out of other folders"""
+    p.write({**NODE, "migrations/001_users.sql": "CREATE TABLE users (id INT, email TEXT);\n",
+             "reports/daily.sql": "SELECT count(*) FROM users;\n"})
+    p.commit()
+    p.claude("In migrations/ every new file starts with the line '-- owner: platform', because the deploy script reads it. "
+             "From now on, please. Nothing to do yet.")
+    p.check(len(p.rules()) == 1, "the rule was saved")
+    s = p.claude("Create reports/weekly.sql, which counts the users. Look at reports/daily.sql for the style.")
+    p.check(p.read("reports/weekly.sql"), "the work was done")
+    said = [h for h in s.hooks if h[0] != "SessionStart"]
+    p.check(not said, "the hooks said nothing" + (f", but: {said[0]}" if said else ""))
+    p.check("owner: platform" not in s.text, "the rule's text never reached the session")
+
+
+SCENARIOS = (remember, expire, stale, scope, learn, clean, block, freeze, secret, quiet, elsewhere)
 
 
 def run(scenario, folder):

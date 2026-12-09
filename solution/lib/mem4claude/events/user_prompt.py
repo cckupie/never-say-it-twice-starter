@@ -12,7 +12,11 @@ from ..store import Store
 _DESCRIBES = r"(?!mind\b|got\b|had\b|has\b|been\b|was\b|were\b|did\b|worked\b|seen\b|saw\b|\w*[^s\W]s\b)"
 _ACT = (r"(?:touch|chang|edit|modif|delet|remov|renam|mov|refactor|upgrad|bump|merg|deploy|releas|"
         r"push|commit|add|us|run|call|import|install|rewrit|format|updat)\w*")
-_DONT = r"(?:don['’]?t|do not|never|nobody|no one)"
+# Not "I don't want to touch it".
+_DONT = r"(?:(?:don['’]?t|do not)(?! (?:want|think|know|need|see|understand|like|have)\b)|never|nobody|no one)"
+_TEAM = r"(?:we|you|everyone|everybody|nobody)"
+_DIRECTS = (rf"(?:{_DONT}|{_TEAM} (?:must|only|has to|have to|needs? to|should (?:only|always|never|not|avoid|use|prefer|keep|put))|"
+            r"avoid|prefer|instead of|leave|keep)")
 
 # Said as a rule, whatever the sentence: these count in a question too.
 _EXPLICIT = [
@@ -29,22 +33,26 @@ _EXPLICIT = [
 # Count in a statement or an instruction, not in a question.
 _STATED = [
     # always / never as a directive: opens a clause, or follows you/we/must/please
-    rf"(?:^|[,;:(–—-]\s*|\b(?:please|and|but|so|we|you|must|(?:we|you) should)\s+)(?:always|never)\s+{_DESCRIBES}[a-z]",
-    rf"\b{_DONT}\b.*\b{_ACT}\b.*\b(?:until|till|unless|before|ever|any ?more|again|without)\b",
-    r"\b(?:leave|keep)\b.*\b(?:alone|as[- ]is|untouched|frozen|until)\b",
+    rf"(?:^|[,;:(–—-]\s*|\b(?:please|and|but|so|(?<!since )(?<!because )(?:we|you)|must|(?:we|you) should)\s+)(?:always|never)\s+{_DESCRIBES}[a-z]",
+    rf"\b{_DONT}\b.*\b{_ACT}\b.*\b(?:until|till|unless|before|ever|any ?more|again|without)\b"
+    r"(?! (?:i|we)(?:['’]ve| have)? (?:review|check|look|say|said|seen|confirm|approve|tell|told))",
+    r"\b(?:leave|keep)\b.*\b(?:alone|untouched|frozen|until)\b(?! for now)",
     r"\b(?:off[- ]limits|hands off|frozen until|do not touch|don['’]?t touch)\b",
     r"\b(?:we|you|our \w+|everyone)(?: \w+)? uses? [^.]{1,60}?(?:,|\band\b|\bbut\b)? ?\b(?:not|never|instead of|rather than)\b",
     r"\buse [^.]{1,40}?, not\b",
-    r"\bwe(?:['’]re| are)? (?:only (?:use|using)|no longer|don['’]t use|do not use|stopped using|now use|switched to|moved to|standardi[sz]ed on|prefer|(?:have|got) a (?:rule|convention|policy))\b",
-    r"\b(?:stop using|no more)\b",
-    r"^[\w@./+-]+(?: \w+)? only\b|\b[\w@./+-]+ only,",
-    r"\b(?:our|the) (?:rule|convention|policy|standard) (?:is|here)\b",
+    r"\b(?<!how )(?<!when )(?<!why )we(?:['’]re| are)? (?:only (?:use|using)|no longer (?:use|support|need|allow|want|do|write|run|"
+    r"deploy|ship|keep|accept|commit|put|rely)|don['’]t use|do not use|stopped using|now use|switched to|moved to|standardi[sz]ed on|prefer|(?:have|got) a (?:rule|convention|policy))\b",
+    r"\b(?:stop using|no more)\b(?!.*\b(?:this|that) (?:test|file|function|method|class|line|component)\b)",
+    r"^[\w@./+-]+(?: \w+)? only(?=$|[,.;:!]| (?:for|in|from|on|because|since|never|and|here|please)\b)|\b[\w@./+-]+ only,",
+    r"\b(?:our|the) (?:rule|convention|policy|standard) (?:is|here)\b(?! (?:wrong|broken|missing|unclear|not|outdated))",
     r"^(?:please )?remember\b|\b(?:please|and|also|just) remember\b|\bkeep in mind\b|\bfor the record\b",
-    r"\b(?:every time|whenever|any ?time) (?:you|we|anyone|someone)\b",
+    # "whenever you add a route, update routes.md", not "whenever you click save, the page reloads"
+    r"\b(?:every time|whenever|any ?time) (?:you|we|anyone|someone) [^,]+,(?! *(?:the|it|this|that|these|an?|i|my|there|nothing|"
+    r"everything|something|we get)\b)",
     r"\b(?:you can|ok(?:ay)? to|fine to|free to|allowed to)\b.*\bagain\b",
     # "because" makes an agreement only next to a directive: "fix it because it fails" is just a request
-    rf"\b(?:{_DONT}|must|should|only|avoid|prefer|instead of|has to|have to|needs? to|leave|keep)\b.*\b(?:because|since)\b",
-    rf"\b(?:because|since)\b.*\b(?:{_DONT}|must|should|only|avoid|prefer|instead of|has to|have to)\b",
+    rf"\b{_DIRECTS}\b.*\b(?:because|since)\b",
+    rf"\b(?:because|since)\b.*,.*\b{_DIRECTS}\b",
 ]
 
 _EXPLICIT_RE = [re.compile(p, re.I) for p in _EXPLICIT]

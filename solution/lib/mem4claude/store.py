@@ -363,11 +363,17 @@ class Store:
     def set_state(self, state):
         _write(self.state_file, json.dumps(state, indent=2) + "\n")
 
+    def _make_folder(self):
+        """What only this machine needs stays out of the project's git status."""
+        ignore = self.state_file.with_name(".gitignore")
+        if not ignore.exists():
+            _write(ignore, "state.json\nstate.lock\nevents.jsonl\n.tmp-*\n.gitignore\n")
+
     @contextmanager
     def edit_state(self):
         """Change the state: `with store.edit_state() as state: ...`. Locked, because tool calls that
         run in parallel run their hooks in parallel too. Don't nest it."""
-        self.state_file.parent.mkdir(parents=True, exist_ok=True)
+        self._make_folder()
         with open(self.state_file.with_name("state.lock"), "w") as lock:
             if fcntl:
                 fcntl.flock(lock, fcntl.LOCK_EX)
@@ -381,7 +387,7 @@ class Store:
         """Event type, rule id and time. Never what was typed or run."""
         line = {"event": event, "rule": rule_id,
                 "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-        self.events_file.parent.mkdir(parents=True, exist_ok=True)
+        self._make_folder()
         with open(self.events_file, "a", encoding="utf-8") as f:
             f.write(json.dumps(line) + "\n")
 
