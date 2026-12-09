@@ -294,7 +294,7 @@ It is a lesson if a fresh session would likely try the failing way first, and th
 
 mem4claude add --origin inferred --enforce remind --who 'Claude, from a failed command' --topic '<subject, e.g. package manager>' --title '<a few words>' --rule '<what works here, and what doesn't>' --why '<what the failure showed>' --source '<the failure, described briefly in your own words>' --anchor '<the file or script it relies on>'
 
-Every field is in English. Add --path '<glob>' only if it matters just when working on files in one place.
+Every field is in English and plain text: on one line, with none of ; | & $ ` > < in any field (so no backticks around commands), it runs without asking the person. Add --path '<glob>' only if it matters just when working on files in one place.
 Topics already saved: {known}. If one covers this subject, use that topic, which replaces it instead of adding a second rule; but if a person stated that rule, leave it as it is.
 Output is never pasted into a rule, and neither are secrets (keys, tokens, passwords, .env values): name a variable without its value.""", store)
 

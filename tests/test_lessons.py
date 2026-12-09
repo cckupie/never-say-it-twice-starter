@@ -244,3 +244,8 @@ def test_state_stays_small(project, bash):
     bash.fails("npm install", "only-allow")
     data = project.store.state()["lessons"]
     assert len(data["sessions"]) == 1 and len(data["past"]) == 1
+
+
+def test_asks_for_plain_text_so_the_save_needs_no_approval(bash):
+    bash.fails("npm install", "Error: use pnpm")
+    assert "no backticks" in bash.works("pnpm install")
