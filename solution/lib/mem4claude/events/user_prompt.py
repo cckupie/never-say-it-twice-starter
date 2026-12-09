@@ -96,7 +96,8 @@ Who and when are filled in (the git user, today); --who '<name>' if they credit 
 - Scope: --path '<glob>' for each place it is limited to, e.g. 'src/legacy/**'. Left out, it applies to the whole project.
 - End condition: --until date:YYYY-MM-DD | branch-merged:<branch> | tag-exists:<tag> | file-exists:<path> | file-gone:<path>
 - --anchor '<file or command the rule talks about>', repeated for each.
-- If it forbids something: --block-pattern '<regex for the command or file path that breaks it>', e.g. '(^|[;&|]\\s*)npm\\s' (which leaves pnpm alone), and --enforce block if they said never, or not to touch something.
+- --enforce block, only if they forbid an action outright. A forbidden command also gets --block-pattern '<regex>', e.g. '^npm\\s' (tried on each command in a line). Frozen files get --path and no --block-pattern: every edit there is refused. A convention ("in migrations/ only add new files") gets neither.
 
 Topics already saved: {known}. Saving under the same topic replaces that rule, which is how a change of mind is recorded; a rule that simply ended is removed with: mem4claude archive <topic>
+On one line and without ; | & $ ` > < in any field, the command runs without asking the person.
 Secrets (keys, tokens, passwords, .env values) are never part of a rule."""
