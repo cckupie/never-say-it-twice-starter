@@ -1,11 +1,16 @@
-"""Each message: if it holds a lasting agreement, tell Claude how to keep it. Otherwise say nothing.
+"""Each message, layer 2 of noticing agreements: code, no model call.
 
-This only spots candidates, with no model call. Claude judges whether it really is an agreement.
+Layer 1 is the standing instruction from session_start: the session's own model looks at every message. This
+layer only speaks when the words leave little doubt, and then hands Claude the command with what code can fill
+in: their words, their reason, and the saved rule it replaces. When in doubt it says nothing here; it still
+notes the cue, so the Stop hook can ask once if nothing was saved by the end of the turn.
 """
+import os
 import re
 
-from .. import turns
+from .. import layers, turns
 from ..dispatch import context
+from ..redact import env_values, redact
 from ..store import Store
 
 # A verb after always/never that describes rather than directs: "it loads and never stops".
@@ -55,6 +60,9 @@ _STATED = [
     rf"\b(?:because|since)\b.*,.*\b{_DIRECTS}\b",
 ]
 
+# Of _STATED, those that leave little doubt. The rest may be a habit described, or a wish for this task.
+_STRONG = (0, 1, 3, 4, 5, 6, 9)
+
 _EXPLICIT_RE = [re.compile(p, re.I) for p in _EXPLICIT]
 _STATED_RE = [re.compile(p, re.I) for p in _STATED]
 
@@ -68,47 +76,92 @@ def _own_words(prompt):
     return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith(">"))
 
 
-def find_cue(prompt):
-    """The words that sound like a lasting agreement, or None."""
+def find_agreement(prompt):
+    """(sentence, cue, sure) for the first sentence that sounds like a lasting agreement, or None."""
     # Split after . ! ? only when whitespace follows, so pnpm-lock.yaml stays in one piece.
     for sentence in re.split(r"(?<=[.!?])\s+|\n+", _own_words(prompt)):
         sentence = re.sub(r"^[\s*•-]+", "", sentence).strip()
-        patterns = _EXPLICIT_RE if sentence.endswith("?") else _EXPLICIT_RE + _STATED_RE
-        for pattern in patterns:
+        patterns = [(p, True) for p in _EXPLICIT_RE]
+        if not sentence.endswith("?"):
+            patterns += [(p, n in _STRONG) for n, p in enumerate(_STATED_RE)]
+        for pattern, sure in patterns:
             m = pattern.search(sentence)
             if m:
-                cue = " ".join(m.group().split()).strip(" ,;:(–—-")
-                return cue[:60]
+                sure = sure or bool(re.search(r"\b(?:until|unless|from now|always|never)\b", sentence, re.I))
+                return sentence, " ".join(m.group().split()).strip(" ,;:(–—-")[:60], sure
     return None
+
+
+def find_cue(prompt):
+    """The words that sound like a lasting agreement, or None."""
+    found = find_agreement(prompt)
+    return found[1] if found else None
 
 
 def handle(payload):
     prompt = payload.get("prompt") or ""
     # Reports from background agents come through this event too, and nobody typed those.
-    if prompt.lstrip().startswith("<task-notification"):
+    if prompt.lstrip().startswith("<task-notification") or not layers.on(2):
         return {}
-    has_cue = not prompt.lstrip().startswith("/mem4claude") and bool(find_cue(prompt))
-    turns.heard(payload, has_cue)
-    if not has_cue:
+    found = None if prompt.lstrip().startswith("/mem4claude") else find_agreement(prompt)
+    turns.heard(payload, bool(found))
+    if not found or not found[2]:
         return {}
-    return context("UserPromptSubmit", _text(Store(payload["project_root"]).all()))
+    store = Store(payload["project_root"])
+    return context("UserPromptSubmit", _text(found[0], store, env_values(store.root)))
 
 
-def _text(rules):
-    known = "; ".join(f"{r.id} ({r.title})" for r in rules) or "none yet"
-    return f"""mem4claude, this project's memory, noticed that this message may hold a lasting agreement: something later sessions need to know. Agreements only reach later sessions if they are saved during this turn. This is besides whatever else the message asks for, and the agreement already applies to that work.
+def _quote(text):
+    return "'" + text.replace("'", "'\\''") + "'"
 
-If it only concerns the task at hand, there is nothing to save. Otherwise each agreement is saved with one Bash command (one topic each):
 
-mem4claude add --topic '<subject, e.g. package manager>' --title '<a few words, e.g. pnpm only>' --rule '<what to do or not do, in one or two plain sentences>' --why '<the reason they gave, or: not stated>' --source '<their exact words, the part that states the agreement>' --applies-to '<where, in words>' --ends-when '<what ends it, in words, left out if nothing does>'
+def _reason(sentence):
+    m = re.search(r"\b(?:because|since|as|so that)\b\s+(.+?)[.!]?$", sentence, re.I)
+    return m.group(1) if m else ""
 
-Every field is in English, whatever language they write in, except --source, which stays in their own words.
-Who and when are filled in (the git user, today); --who '<name>' if they credit someone else. Added when they fit:
-- Scope: --path '<glob>' for each place it is limited to, e.g. 'src/legacy/**'. Left out, it applies to the whole project.
-- End condition: --until date:YYYY-MM-DD (the date they said; it still holds that day) | branch-merged:<branch> | tag-exists:<tag> | file-exists:<path> | file-gone:<path>
-- --anchor '<file or command the rule talks about>', repeated for each.
-- --enforce block, only if they forbid an action outright. A forbidden command also gets --block-pattern '<regex>', e.g. '^npm\\s' (tried on each command in a line). Frozen files get --path and no --block-pattern: every edit there is refused. A convention ("in migrations/ only add new files") gets neither.
 
-Topics already saved: {known}. Saving under the same topic replaces that rule, which is how a change of mind is recorded; a rule that simply ended is removed with: mem4claude archive <topic>
-On one line and without ; | & $ ` > < in any field (so no backticks around commands), the command runs without asking the person.
-Secrets (keys, tokens, passwords, .env values) are never part of a rule, nor is a remark that one was left out."""
+_WORD = re.compile(r"[a-z][a-z0-9.+-]{2,}")
+_COMMON = set("""the and but not for with this that these those from into only always never don't dont use using
+used here there our you your all any every new old now then they them make sure must should will would can could
+please let just also about over under after before until when while project code file files rule rules""".split())
+
+
+def _same_subject(sentence, rules):
+    """The saved rule this sentence most likely changes, or None: by the subject words of clean.py, else by
+    shared words in its topic and title."""
+    from .. import clean
+    named = set(clean._options(sentence, every_mention=True))
+    by_choice = [r for r in rules if not r.paths and clean._choice(r) in named] if len(named) == 1 else []
+    if len(by_choice) == 1:
+        return by_choice[0]
+    words = set(_WORD.findall(sentence.lower())) - _COMMON
+    scored = sorted(((len(words & (set(_WORD.findall(f"{r.id} {r.title}".lower().replace("-", " "))) - _COMMON)), r.id, r)
+                     for r in rules), key=lambda x: (-x[0], x[1]))
+    if scored and scored[0][0] >= 2 and (len(scored) == 1 or scored[1][0] < scored[0][0]):
+        return scored[0][2]
+    return None
+
+
+def _text(sentence, store, known):
+    rules = store.all()
+    said = redact(sentence, known)
+    same = _same_subject(said, rules)
+    why = redact(_reason(sentence), known)
+    topic = _quote(same.id) if same else "'<subject, e.g. package manager>'"
+    command = (f"mem4claude add --topic {topic} --title '<a few words>' --rule '<what to do or not do>' "
+               f"--why {_quote(why) if why else chr(39) + '<their reason, or: not stated>' + chr(39)} --source {_quote(said)}")
+    if same:
+        replaces = (f"It is about the same subject as the saved rule {same.id} ({same.title}): keep --topic {_quote(same.id)} "
+                    "so that it replaces that rule, and write the rule as it stands now. Never save a second rule on it.")
+    else:
+        known_topics = "; ".join(f"{r.id} ({r.title})" for r in rules) or "none yet"
+        replaces = f"Topics already saved: {known_topics}. If one has the same subject, use its topic so that it is replaced."
+    return f"""mem4claude: this message states a lasting agreement: {said}
+Save it in this turn, besides whatever else the message asks, with one Bash command, every field in English except --source:
+
+{command}
+
+{replaces}
+Add when it fits: --until date:YYYY-MM-DD (the date they said; it still holds that day) | branch-merged:<branch> | tag-exists:<tag> | file-exists:<path> | file-gone:<path> for a temporary one, with --ends-when in words; --path '<glob>' for each place it is limited to; --enforce block only if they forbid an action outright (a convention such as "in migrations/ only add new files" is a reminder): a forbidden command gets --block-pattern '<regex>', e.g. '^npm\\s'; frozen files get --path and no --block-pattern.
+On one line and without ; | & $ ` > < in any field, the command runs without asking the person. No secrets in any field.
+If it only concerns the task at hand after all, save nothing."""

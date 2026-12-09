@@ -5,7 +5,8 @@ import pytest
 from conftest import BIN, PLUGIN, added_context
 from mem4claude import lifecycle
 from mem4claude.events import pre_tool
-from mem4claude.events.user_prompt import _text
+from mem4claude.events import user_prompt
+from mem4claude.store import Store
 from mem4claude.shell import OWN_BIN, is_own_cli
 from mem4claude.store import render
 
@@ -335,7 +336,7 @@ def test_own_path_is_this_plugins():
 
 # ---------------------------------------------------------------- what Claude is told when saving
 
-@pytest.mark.parametrize("text", [_text([]), (PLUGIN / "skills/remember/SKILL.md").read_text()], ids=["hook", "skill"])
+@pytest.mark.parametrize("text", [user_prompt._text("from now on pnpm only", Store("/nonexistent"), set()), (PLUGIN / "skills/remember/SKILL.md").read_text()], ids=["hook", "skill"])
 def test_saving_instructions_explain_the_two_kinds_of_block(text):
     text = text.replace("`", "")
     for part in ("outright", "forbidden command", "frozen files", "no --block-pattern", "only add new files", "'^npm\\s'",

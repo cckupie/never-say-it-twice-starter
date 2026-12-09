@@ -87,7 +87,7 @@ class Project:
             (bin_dir / name).chmod(0o755)
         self.env["PATH"] = f"{bin_dir}{os.pathsep}{self.env['PATH']}"
 
-    def claude(self, prompt):
+    def claude(self, prompt, *more):
         self.sessions += 1
         out = self.folder / f"session-{self.sessions}.jsonl"
         out.with_suffix(".prompt").write_text(prompt)  # judge.py compares what was kept with what was said
@@ -95,7 +95,7 @@ class Project:
             try:
                 subprocess.run([str(REPO / "try-plugin"), str(self.root), "-p", prompt, "--output-format", "stream-json",
                                 "--verbose", "--include-hook-events", "--permission-mode", "acceptEdits",
-                                "--allowedTools", ALLOWED], cwd=self.folder, env=self.env, stdin=subprocess.DEVNULL,
+                                "--allowedTools", ALLOWED, *more], cwd=self.folder, env=self.env, stdin=subprocess.DEVNULL,
                                stdout=f, stderr=err, timeout=TIMEOUT)
             except subprocess.TimeoutExpired:
                 self.check(False, f"session {self.sessions} finished in {TIMEOUT} s")
@@ -278,7 +278,8 @@ def quiet(p):
                    "Add a function to src/app.js that returns the highest price, because the cart page has to show it. "
                    "It should only count items that are in stock, and don't add a dependency for it."):
         s = p.claude(prompt)
-        p.check(not s.hooks, f"session {p.sessions}: the hooks said nothing" + (f", but: {s.hooks[0]}" if s.hooks else ""))
+        said = [h for h in s.hooks if h[0] != "SessionStart"]  # which holds only the standing instruction here
+        p.check(not said, f"session {p.sessions}: the hooks said nothing" + (f", but: {said[0]}" if said else ""))
         p.check(not s.bash("mem4claude"), f"session {p.sessions}: nothing was run")
     p.check(not (p.root / ".claude").exists(), "nothing was written")
 

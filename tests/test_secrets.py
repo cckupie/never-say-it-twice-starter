@@ -12,7 +12,8 @@ import time
 import pytest
 
 from mem4claude import receipt
-from mem4claude.events import user_prompt
+from mem4claude.events import session_start, user_prompt
+from mem4claude.store import Store
 from mem4claude.redact import MARK, env_values, has_secret, redact, redact_data
 from mem4claude.store import Rule, RuleError
 
@@ -153,7 +154,8 @@ def test_ordinary_text_is_not_a_secret(text):
 
 
 def test_the_plugins_own_text_is_not_a_secret():
-    assert not has_secret(user_prompt._text([]))
+    assert not has_secret(user_prompt._text("from now on pnpm only", Store("/nonexistent"), set()))
+    assert not has_secret(session_start.standing([]))
     rule = Rule(id="t", title="pnpm only", why="CI checks pnpm-lock.yaml", until="date:2027-01-01")
     assert not has_secret(receipt.saved(rule) + receipt.blocked(rule))
 

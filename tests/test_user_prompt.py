@@ -84,9 +84,46 @@ ORDINARY = [
 ]
 
 
-@pytest.mark.parametrize("prompt", AGREEMENTS)
-def test_agreement_is_noticed(run_hook, prompt):
-    assert "mem4claude add" in added_context(run_hook("UserPromptSubmit", {"prompt": prompt}))
+# Clear enough for code to hand Claude the command. The rest of AGREEMENTS is left to layer 1, and to Stop.
+UNSURE = [
+    "Since the API is rate limited, you must batch the calls", "We should avoid lodash because the bundle is too big",
+    "Don't use axios here because it breaks on the edge runtime.", "Whenever you add a route, update routes.md",
+    "You can edit the pricing page again.", "Keep src/legacy frozen.", "We only deploy from main because of the audit",
+    "Every time you change the schema, regenerate the types", "Don't deploy on Fridays because nobody is around",
+    "Stop using moment, it's deprecated.", "pnpm only please", "Remember that staging has no Redis",
+]
+
+
+@pytest.mark.parametrize("prompt", [p for p in AGREEMENTS if p not in UNSURE])
+def test_a_clear_agreement_gets_the_command(run_hook, prompt):
+    text = added_context(run_hook("UserPromptSubmit", {"prompt": prompt}))
+    assert "mem4claude add" in text and "--source '" in text
+
+
+@pytest.mark.parametrize("prompt", UNSURE)
+def test_an_unsure_one_is_left_to_the_session_and_asked_about_at_the_end(run_hook, prompt):
+    assert run_hook("UserPromptSubmit", {"prompt": prompt}) == {}
+    assert run_hook("Stop", {"stop_hook_active": False})["decision"] == "block"
+
+
+def test_the_command_carries_their_words_and_reason(run_hook):
+    text = added_context(run_hook("UserPromptSubmit", {"prompt": "Fix the header. From now on we use Vitest, because Jest is slow."}))
+    assert "--source 'From now on we use Vitest, because Jest is slow.'" in text
+    assert "--why 'Jest is slow'" in text
+
+
+@pytest.mark.parametrize("prompt", ["From now on yarn only, the CI image has yarn.", "Going forward we switched to bun.",
+                                    "We agreed: from now on the package manager is npm."])
+def test_a_change_names_the_rule_it_replaces(project, run_hook, prompt):
+    project.add()
+    project.add(topic="test runner", title="vitest", rule="Use vitest.", why="speed", source="vitest please")
+    text = added_context(run_hook("UserPromptSubmit", {"prompt": prompt}))
+    assert "--topic 'package-manager'" in text and "replaces that rule" in text
+
+
+def test_an_apostrophe_in_their_words_keeps_the_command_whole(run_hook):
+    text = added_context(run_hook("UserPromptSubmit", {"prompt": "From now on don't use moment."}))
+    assert "--source 'From now on don'\\''t use moment.'" in text
 
 
 @pytest.mark.parametrize("prompt", ORDINARY)
@@ -99,7 +136,7 @@ def test_context_asks_for_every_field_and_names_known_topics(project, run_hook):
     out = run_hook("UserPromptSubmit", {"prompt": "From now on yarn only."})
     assert out["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
     text = added_context(out)
-    for part in ("--why", "--who", "--source", "exact words", "--path", "--until", "package-manager (pnpm only)"):
+    for part in ("--why", "--source", "--path", "--until", "package-manager", "English"):
         assert part in text
     assert len(text) < 10000
 
@@ -112,4 +149,4 @@ def test_the_prompt_is_not_kept(project, run_hook):
 
 def test_context_asks_for_rules_in_english(run_hook):
     text = added_context(run_hook("UserPromptSubmit", {"prompt": "from now on pnpm only"}))
-    assert "Every field is in English" in text
+    assert "every field in English" in text

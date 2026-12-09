@@ -2,7 +2,7 @@
 
 Claude Code loads the project-wide rules by itself, so they are not repeated here.
 """
-from .. import lifecycle, receipt
+from .. import layers, lifecycle, receipt
 from ..dispatch import context
 from ..store import DATA, RULES, Store
 
@@ -43,6 +43,13 @@ def _forget_deliveries(store, session):
             state.get("delivered", {}).pop(session, None)
 
 
+def standing(rules):
+    """Layer 1: the session's own model looks out for agreements in every message. Again after compaction,
+    which drops it."""
+    topics = ", ".join(r.id for r in rules) or "none yet"
+    return f"""mem4claude keeps this project's lasting agreements. In every message, watch for one: a rule, decision, convention or prohibition meant to outlive this task, often said in passing. Save it in the same turn: mem4claude add --topic '<subject>' --title '<few words>' --rule '<what to do>' --why '<their reason, or: not stated>' --source '<their exact words>', all in English but the source. A temporary one also gets --until and --ends-when. If it changes or narrows a saved rule, reuse that topic so it replaces it; never add a second rule on one subject. Saved topics: {topics}. Never save questions, quoted or pasted text, requests for this task only, or secrets."""
+
+
 def handle(payload):
     store = Store(payload["project_root"])
     if payload.get("source") in ("clear", "compact"):
@@ -66,6 +73,8 @@ def handle(payload):
              for r in review], REVIEW_LIMIT, RULES))
     if any(r.paths for r in rules):
         parts.append(_index(rules))
+    if layers.on(1):
+        parts.insert(0, standing(rules))
     out = context("SessionStart", "\n\n".join(parts)) if parts else {}
     if marked:
         out["systemMessage"] = "\n".join(receipt.needs_review(r) for r in marked)

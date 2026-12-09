@@ -23,6 +23,9 @@ class Project:
         # Tests may run inside Claude Code, whose own project must not leak in.
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
         self.env["CLAUDE_PROJECT_DIR"] = str(root)
+        # Without layer 1's standing instruction, what session start reports reads the same as before it.
+        # test_layers.py turns it on.
+        self.env["MEM4CLAUDE_LAYERS"] = "2"
 
     def git(self, *args):
         return subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True, text=True).stdout

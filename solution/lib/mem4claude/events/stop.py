@@ -1,9 +1,9 @@
 """End of a turn: if someone stated an agreement and nothing was saved, ask about it, once."""
-from .. import turns
+from .. import layers, turns
 
 
 def handle(payload):
-    if payload.get("agent_id"):
+    if payload.get("agent_id") or not layers.on(2):
         return {}
     unsaved = turns.end(payload)
     if not unsaved or payload.get("stop_hook_active"):
