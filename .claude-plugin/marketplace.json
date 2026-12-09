@@ -1,6 +1,8 @@
 {
   "name": "mem4claude",
-  "owner": { "name": "Your name" },
+  "owner": {
+    "name": "cckupie"
+  },
   "plugins": [
     {
       "name": "mem4claude",

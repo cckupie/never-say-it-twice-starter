@@ -1,5 +1,8 @@
 {
   "name": "mem4claude",
   "version": "0.1.0",
-  "description": "Project memory for Claude Code: keeps what was agreed and why, and brings it back where it matters."
+  "description": "Project memory for Claude Code: keeps what was agreed and why, and brings it back where it matters.",
+  "author": {
+    "name": "cckupie"
+  }
 }
