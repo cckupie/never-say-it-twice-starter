@@ -76,6 +76,21 @@ def _quote(value):
     return json.dumps(value, ensure_ascii=False)
 
 
+# Words in these two sections that tell nothing. Such a section stays out of the file; reading fills it in.
+_FILLER = ("", "the whole project", "whole project", "no end condition was given", "not stated", "none")
+
+
+def _defaults(rule):
+    return {"applies_to": ", ".join(rule.paths) or "The whole project",
+            "ends_when": rule.until or "No end condition was given"}
+
+
+def _fill_defaults(rule):
+    for attr, default in _defaults(rule).items():
+        if getattr(rule, attr).strip(" .").lower() in _FILLER:
+            setattr(rule, attr, default)
+
+
 def render(rule):
     out = ["---"]
     for key in LISTS[:1]:  # paths first: it is the one Claude Code reads
@@ -89,6 +104,8 @@ def render(rule):
     out += ["---", "", f"# {rule.title}"]
     for heading, attr in SECTIONS:
         text = getattr(rule, attr)
+        if not text or text == _defaults(rule).get(attr):
+            continue
         if attr == "source":
             text = "\n".join(f"> {line}".rstrip() for line in text.splitlines())
         out += ["", f"## {heading}", "", text]
@@ -146,6 +163,7 @@ def parse(text, rule_id):
     for attr, lines in found.items():
         setattr(rule, attr, "\n".join(lines).strip())
     rule.title = rule.title or rule_id
+    _fill_defaults(rule)
     return rule
 
 
@@ -196,11 +214,15 @@ class Store:
         """Write the rule. Returns "saved", "replaced" or "unchanged"."""
         self._clean(rule)
         self._validate(rule)
+        _fill_defaults(rule)
         old = self.get(rule.id)
         if old and {**vars(old), "when": ""} == {**vars(rule), "when": ""}:
             return "unchanged"
+        if old and old.origin == "human" and rule.origin == "inferred":
+            raise RuleError(f'a person stated "{old.title}" ({rule.id}), so an inferred rule can\'t replace it: '
+                            "ask them first")
         if old:
-            self._move_to_archive(rule.id)
+            self._move_to_archive(rule.id, superseded_by=rule.id)
         _write(self.path(rule.id), render(rule))
         outcome = "replaced" if old else "saved"
         self.log(outcome, rule.id)
@@ -214,10 +236,16 @@ class Store:
             self.log(reason, rule.id)
         return rule
 
-    def _move_to_archive(self, rule_id):
+    def _move_to_archive(self, rule_id, superseded_by=""):
         self.archive_dir.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-        os.replace(str(self.path(rule_id)), str(self.archive_dir / f"{rule_id}--{stamp}.md"))
+        target = self.archive_dir / f"{rule_id}--{stamp}.md"
+        os.replace(str(self.path(rule_id)), str(target))
+        if superseded_by:
+            # Right below the frontmatter: parse() skips what comes before the first section.
+            text = target.read_text(encoding="utf-8")
+            front = re.match(r"(?:---\n.*?\n---\n)?", text, re.S).end()
+            _write(target, f"{text[:front]}\nsuperseded by {superseded_by}\n{text[front:]}")
 
     def _clean(self, rule):
         """Take secrets out, and keep every field from breaking the file's layout."""
