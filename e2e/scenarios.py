@@ -90,6 +90,7 @@ class Project:
     def claude(self, prompt):
         self.sessions += 1
         out = self.folder / f"session-{self.sessions}.jsonl"
+        out.with_suffix(".prompt").write_text(prompt)  # judge.py compares what was kept with what was said
         with open(out, "w") as f, open(out.with_suffix(".err"), "w") as err:
             try:
                 subprocess.run([str(REPO / "try-plugin"), str(self.root), "-p", prompt, "--output-format", "stream-json",
