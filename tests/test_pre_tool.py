@@ -132,7 +132,9 @@ def test_old_sessions_are_forgotten(project, file):
 
 def test_rules_that_do_not_fit_come_with_the_next_call(project, file):
     for i in range(3):
-        legacy(project, topic=f"rule {i}", rule=f"R{i} " + "x" * 4000)
+        legacy(project, topic=f"rule {i}", rule=f"R{i} long")
+        path = project.store.path(f"rule {i}")  # by hand: the command refuses a rule this long
+        path.write_text(path.read_text().replace("long", "x" * 4000))
     assert len(added_context(file("Read", "src/legacy/a"))) < 10000
     assert "R2" in added_context(file("Read", "src/legacy/a"))
 

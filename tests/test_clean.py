@@ -54,21 +54,53 @@ def test_a_person_can_replace_an_inferred_rule(project):
     assert project.store.save(make(title="yarn only")) == "replaced"
 
 
-# ---------------------------------------------------------------- short files
+# ---------------------------------------------------------------- the file an outsider reads
 
-def test_sections_that_say_nothing_new_are_left_out():
-    text = render(make(paths=["src/**"], until="tag-exists:v2", applies_to="src/**", ends_when="tag-exists:v2"))
-    assert "## Applies to" not in text and "## Ends when" not in text
-    for heading in ("Rule", "Why", "Who", "When", "Source"):
-        assert f"## {heading}" in text
+HEADINGS = ["Rule", "Why", "Who", "When", "Source", "Applies to", "Ends when"]
 
 
-def test_left_out_sections_read_back_as_their_default(project):
-    project.store.save(make())
-    rule = project.store.get("package-manager")
-    assert (rule.applies_to, rule.ends_when) == ("The whole project", "No end condition was given")
-    rule = parse(render(make(paths=["a/**", "b/**"], until="tag-exists:v2")), "x")
-    assert (rule.applies_to, rule.ends_when) == ("a/**, b/**", "tag-exists:v2")
+def headings(text):
+    return [line[3:] for line in text.splitlines() if line.startswith("## ")]
+
+
+@pytest.mark.parametrize("kw, applies_to, ends_when", [
+    ({}, "The whole project", "No end condition was given"),
+    (dict(applies_to="the whole repository", ends_when="no end condition"), "The whole project", "No end condition was given"),
+    (dict(paths=["a/**", "b/**"], until="tag-exists:v2"), "Files in a/**, b/**", "When the tag v2 exists"),
+    (dict(until="date:2099-01-01", ends_when="date:2099-01-01"), "The whole project", "After 2099-01-01"),
+    (dict(until="branch-merged:redesign"), "The whole project", "When the branch redesign is merged"),
+    (dict(applies_to="Every install", ends_when="Maria is back"), "Every install", "Maria is back"),
+])
+def test_every_rule_says_where_it_applies_and_when_it_ends(project, kw, applies_to, ends_when):
+    project.store.save(make(**kw))
+    text = project.store.path("package-manager").read_text()
+    assert headings(text) == HEADINGS
+    assert f"## Applies to\n\n{applies_to}\n" in text and f"## Ends when\n\n{ends_when}\n" in text
+
+
+@pytest.mark.parametrize("field, value, says", [
+    ("why", "", "why"), ("why", "  ", "why"), ("why", "n/a", "why"), ("why", "-", "why"), ("why", "Unknown.", "why"),
+    ("why", "No reason given", "why"), ("why", "use pnpm, never npm", "repeats"), ("why", "pnpm only", "repeats"),
+    ("source", "", "source"), ("source", "n/a", "source"), ("source", "Not stated.", "source"),
+    ("why", "<the reason they gave>", "placeholder"), ("source", "<their exact words>", "placeholder"),
+    ("rule", "word " * 100, "at most 350"), ("title", "word " * 30, "at most 70"), ("why", "word " * 100, "at most 300"),
+])
+def test_a_vague_empty_or_long_field_is_refused(project, field, value, says):
+    done = project.add(**{field: value})
+    assert done.returncode == 2 and says in done.stderr
+    assert not project.store.all()
+
+
+@pytest.mark.parametrize("field", ["why", "source"])
+def test_the_cli_refuses_a_rule_without_why_or_source(project, field):
+    args = {"topic": "t", "title": "t", "rule": "r", "why": "w", "source": "s"}
+    del args[field]
+    done = project.cli("add", *(x for k, v in args.items() for x in (f"--{k}", v)))
+    assert done.returncode == 2 and field in done.stderr and not project.store.all()
+
+
+def test_not_stated_is_an_honest_why(project):
+    assert project.add(why="not stated").returncode == 0
 
 
 def test_words_that_add_something_stay():
@@ -83,11 +115,9 @@ def test_saving_twice_is_unchanged(project, applies_to, ends_when):
         assert project.store.save(make(applies_to=applies_to, ends_when=ends_when)) == outcome
 
 
-def test_cli_rules_are_short_and_unchanged_the_second_time(project):
+def test_cli_rules_are_unchanged_the_second_time(project):
     project.add()
     assert "already knew" in project.add().stdout
-    text = project.store.path("package-manager").read_text()
-    assert "Applies to" not in text and "Ends when" not in text
 
 
 # ---------------------------------------------------------------- duplicates

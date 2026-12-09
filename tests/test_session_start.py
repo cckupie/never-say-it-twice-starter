@@ -21,8 +21,8 @@ def test_lists_where_scoped_rules_apply(project, run_hook):
 
 def test_stays_under_the_context_cap(project, run_hook):
     for i in range(25):
-        project.add(topic=f"old {i}", title="word " * 30, until="date:2020-01-01")
-        project.add(topic=f"stale {i}", title="word " * 30, path=f"{'long/' * 30}{i}/**")
+        project.add(topic=f"old {i}", title="word " * 13, until="date:2020-01-01")
+        project.add(topic=f"stale {i}", title="word " * 13, path=f"{'long/' * 30}{i}/**")
         project.store.set_review(f"stale-{i}", "word " * 100)
     text = added_context(run_hook("SessionStart", {"source": "startup"}))
     assert len(text) < 10000

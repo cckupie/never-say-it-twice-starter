@@ -92,15 +92,15 @@ def _text(rules):
 
 If it only concerns the task at hand, there is nothing to save. Otherwise each agreement is saved with one Bash command (one topic each):
 
-mem4claude add --topic '<subject, e.g. package manager>' --title '<a few words, e.g. pnpm only>' --rule '<what to do or not do>' --why '<the reason they gave, or: not stated>' --source '<their exact words, the part that states the agreement>' --applies-to '<where, in words>' --ends-when '<what ends it, in words, or: no end condition>'
+mem4claude add --topic '<subject, e.g. package manager>' --title '<a few words, e.g. pnpm only>' --rule '<what to do or not do, in one or two plain sentences>' --why '<the reason they gave, or: not stated>' --source '<their exact words, the part that states the agreement>' --applies-to '<where, in words>' --ends-when '<what ends it, in words, left out if nothing does>'
 
 Every field is in English, whatever language they write in, except --source, which stays in their own words.
 Who and when are filled in (the git user, today); --who '<name>' if they credit someone else. Added when they fit:
 - Scope: --path '<glob>' for each place it is limited to, e.g. 'src/legacy/**'. Left out, it applies to the whole project.
-- End condition: --until date:YYYY-MM-DD | branch-merged:<branch> | tag-exists:<tag> | file-exists:<path> | file-gone:<path>
+- End condition: --until date:YYYY-MM-DD (the last day it holds) | branch-merged:<branch> | tag-exists:<tag> | file-exists:<path> | file-gone:<path>
 - --anchor '<file or command the rule talks about>', repeated for each.
 - --enforce block, only if they forbid an action outright. A forbidden command also gets --block-pattern '<regex>', e.g. '^npm\\s' (tried on each command in a line). Frozen files get --path and no --block-pattern: every edit there is refused. A convention ("in migrations/ only add new files") gets neither.
 
 Topics already saved: {known}. Saving under the same topic replaces that rule, which is how a change of mind is recorded; a rule that simply ended is removed with: mem4claude archive <topic>
 On one line and without ; | & $ ` > < in any field (so no backticks around commands), the command runs without asking the person.
-Secrets (keys, tokens, passwords, .env values) are never part of a rule."""
+Secrets (keys, tokens, passwords, .env values) are never part of a rule, nor is a remark that one was left out."""

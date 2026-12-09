@@ -30,6 +30,11 @@ SECTIONS = (("Rule", "rule"), ("Why", "why"), ("Who", "who"), ("When", "when"),
 SCALARS = ("id", "origin", "enforce", "block_pattern", "until", "status")
 LISTS = ("paths", "anchors")
 
+# The most characters per field: a rule is read in every session.
+LENGTHS = {"title": 70, "rule": 350, "why": 300, "who": 80, "when": 40, "source": 700, "applies_to": 160, "ends_when": 160}
+_NOTHING = re.compile(r"\W*(?:n/?a|none|null|unknown|tbd|todo|unspecified|because|(?:no|not) (?:reason|given|specified)"
+                      r"(?: given)?)?\W*", re.I)
+
 # The line that opens the body of a rule that needs review, around what changed.
 REVIEW = ("NEEDS REVIEW: ", ". Ask the person whether to update or retire this rule before relying on it.")
 
@@ -59,6 +64,10 @@ class Rule:
     anchors: List[str] = field(default_factory=list)
 
 
+def _bare(text):
+    return " ".join(re.findall(r"\w+", text.lower()))
+
+
 def slugify(text):
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60].strip("-")
 
@@ -80,18 +89,20 @@ def _quote(value):
     return json.dumps(value, ensure_ascii=False)
 
 
-# Words in these two sections that tell nothing. Such a section stays out of the file; reading fills it in.
-_FILLER = ("", "the whole project", "whole project", "no end condition was given", "not stated", "none")
-
-
-def _defaults(rule):
-    return {"applies_to": ", ".join(rule.paths) or "The whole project",
-            "ends_when": rule.until or "No end condition was given"}
+# Where a rule applies and when it ends, if nothing better was said. Older files left these sections out.
+_FILLER = re.compile(r"(?:(?:the )?(?:whole|entire) (?:project|repo|repository)|everywhere|no end condition(?: was given)?|"
+                     r"not stated|none|never|n/?a)?")
+_ENDS = {"date": "After {}", "branch-merged": "When the branch {} is merged", "tag-exists": "When the tag {} exists",
+         "file-exists": "When {} exists", "file-gone": "When {} is gone"}
 
 
 def _fill_defaults(rule):
-    for attr, default in _defaults(rule).items():
-        if getattr(rule, attr).strip(" .").lower() in _FILLER:
+    kind, _, value = rule.until.partition(":")
+    for attr, default, raw in (
+            ("applies_to", "Files in " + ", ".join(rule.paths) if rule.paths else "The whole project", ", ".join(rule.paths)),
+            ("ends_when", _ENDS.get(kind, "{}").format(value) if value else "No end condition was given", rule.until)):
+        said = getattr(rule, attr).strip(" .")
+        if said == raw or _FILLER.fullmatch(said.lower()):
             setattr(rule, attr, default)
 
 
@@ -108,7 +119,7 @@ def render(rule):
     out += ["---", ""] + ([REVIEW[0] + rule.review + REVIEW[1], ""] if rule.review else []) + [f"# {rule.title}"]
     for heading, attr in SECTIONS:
         text = getattr(rule, attr)
-        if not text or text == _defaults(rule).get(attr):
+        if not text:
             continue
         if attr == "source":
             text = "\n".join(f"> {line}".rstrip() for line in text.splitlines())
@@ -301,6 +312,7 @@ class Store:
         for attr in ("title", "rule", "why", "who", "when", "source"):
             if not getattr(rule, attr):
                 raise RuleError(f"{attr} is empty")
+        self._validate_words(rule)
         for attr, allowed in (("origin", ORIGINS), ("enforce", ENFORCE), ("status", STATUS)):
             if getattr(rule, attr) not in allowed:
                 raise RuleError(f"{attr} must be one of: {', '.join(allowed)}")
@@ -323,6 +335,21 @@ class Store:
                     datetime.strptime(value, "%Y-%m-%d")
                 except ValueError:
                     raise RuleError("until date must be date:YYYY-MM-DD")
+
+    def _validate_words(self, rule):
+        """Each field has to tell something to someone who wasn't there."""
+        if _NOTHING.fullmatch(rule.why):
+            raise RuleError("why says nothing: give the reason they gave, or: not stated")
+        if _NOTHING.fullmatch(rule.source) or _bare(rule.source) == "not stated":
+            raise RuleError("source says nothing: copy the person's own words")
+        if _bare(rule.why) in (_bare(rule.rule), _bare(rule.title)):
+            raise RuleError("why only repeats the rule: give the reason they gave, or: not stated")
+        for attr, limit in LENGTHS.items():
+            text, name = getattr(rule, attr), attr.replace("_", "-")
+            if re.fullmatch(r"<.*>", text, re.S):
+                raise RuleError(f"{name} still holds the placeholder")
+            if len(text) > limit:
+                raise RuleError(f"{name} is {len(text)} characters long: say it in at most {limit}")
 
     # state and events
 

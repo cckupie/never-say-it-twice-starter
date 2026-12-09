@@ -18,7 +18,7 @@ Save what a later session would get wrong without knowing it. Don't save a reque
 2. Run `mem4claude add`, once per agreement:
 
 ```bash
-mem4claude add --topic 'package manager' --title 'pnpm only' --rule 'Use pnpm for every install and script. Never use npm.' --why 'CI checks pnpm-lock.yaml' --source 'from now on pnpm only, never npm, because CI checks pnpm-lock.yaml' --applies-to 'Every install and script in this project' --ends-when 'No end condition was given' --anchor pnpm-lock.yaml --enforce block --block-pattern '^npm\s'
+mem4claude add --topic 'package manager' --title 'pnpm only' --rule 'Use pnpm for every install and script. Never use npm.' --why 'CI checks pnpm-lock.yaml' --source 'from now on pnpm only, never npm, because CI checks pnpm-lock.yaml' --applies-to 'Every install and script in this project' --anchor pnpm-lock.yaml --enforce block --block-pattern '^npm\s'
 ```
 
 Write every field in English, whatever language the person writes in. Only `--source` stays in their own words.
@@ -29,15 +29,15 @@ Use single quotes; write an apostrophe inside them as `'\''`. Kept on one line, 
 |---|---|
 | `--topic` | The subject, not the decision: "package manager", not "use pnpm". It names the file. |
 | `--title` | The decision in two to five words. |
-| `--rule` | What to do or not do, clear to someone who wasn't there. |
-| `--why` | The reason they gave. If they gave none, `not stated`. Never make one up. |
+| `--rule` | What to do or not do, in one or two plain sentences, clear to someone who wasn't there. Not the reason: that is `--why`. |
+| `--why` | The reason they gave. If they gave none, `not stated`. Never make one up, and don't repeat the rule. |
 | `--source` | Their exact words, copied, typos included: only the part that states the agreement. |
 | `--who` | Who decided, if it wasn't the person typing. Otherwise leave it out: it is the git user. |
 | `--when` | Leave it out: it is today. |
 | `--path` | A glob for each place the rule is limited to, e.g. `'src/legacy/**'`. Leave it out only if it applies to the whole project. |
 | `--applies-to` | The same scope in words. |
-| `--until` | A check that ends the rule: `date:2026-12-31`, `branch-merged:redesign`, `tag-exists:v2.0`, `file-exists:src/new.ts` or `file-gone:src/old.ts`. Look up the real branch, tag or file name first. |
-| `--ends-when` | The same end condition in words. |
+| `--until` | A check that ends the rule: `date:2026-12-31` (the last day it holds), `branch-merged:redesign`, `tag-exists:v2.0`, `file-exists:src/new.ts` or `file-gone:src/old.ts`. Look up the real branch, tag or file name first. |
+| `--ends-when` | The same end condition in words. Leave it out if nothing ends it. |
 | `--anchor` | Each file or command the rule talks about. It is how a stale rule gets noticed. |
 | `--origin` | `human` if a person said it (the default). `inferred` if you worked it out yourself. |
 | `--enforce` | `remind` (the default), or `block` only if a person forbids an action outright. A convention such as "in migrations/ only add new files" is `remind`. An inferred rule can't block. |
@@ -52,4 +52,4 @@ Use single quotes; write an apostrophe inside them as `'\''`. Kept on one line, 
 
 ## Never save a secret
 
-No keys, tokens, passwords or `.env` values in any field. If their words contain one, leave that part out of `--source` and name where the secret lives instead.
+No keys, tokens, passwords or `.env` values in any field. If their words contain one, leave that part out of `--source` and name where the secret lives instead. Don't add remarks about what was left out.

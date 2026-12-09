@@ -387,7 +387,8 @@ def test_a_retry_without_the_secret_is_saved(planted):
 
 @pytest.mark.parametrize("text", [t for t in ORDINARY if t])
 def test_an_ordinary_rule_is_saved_as_it_is(project, text):
-    project.store.save(Rule(id="t", title=text, rule=text, why=text, who="a", when="b", source=text, ends_when=text))
+    project.store.save(Rule(id="t", title="t", rule=text, why=f"Since {text}", who="a", when="b", source=text,
+                            ends_when=f"Once {text}"))
     assert project.store.get("t").source == text
 
 

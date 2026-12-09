@@ -102,6 +102,14 @@ class Project:
     def rules(self):
         return {p.stem: p.read_text() for p in sorted((self.root / ".claude/rules/mem4claude").glob("*.md"))}
 
+    def check_rules(self):
+        """Every rule tells an outsider the whole story."""
+        for name, text in self.rules().items():
+            missing = [h for h in ("Rule", "Why", "Who", "When", "Source", "Applies to", "Ends when")
+                       if not re.search(rf"^## {h}\n\n(?:> )?\S", text, re.M)]
+            self.check(not missing, f"{name} is complete" + (f", but lacks: {', '.join(missing)}" if missing else ""))
+            self.check(len(text) < 1600, f"{name} is short")
+
     def archive(self):
         return [p.read_text() for p in sorted((self.root / ".claude/mem4claude/archive").glob("*.md"))]
 
@@ -264,6 +272,7 @@ def run(scenario, folder):
     p = Project(folder)
     try:
         scenario(p)
+        p.check_rules()
     except Exception as e:
         p.check(False, f"the scenario ran ({type(e).__name__}: {e})")
     return p.checks

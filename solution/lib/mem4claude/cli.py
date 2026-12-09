@@ -62,8 +62,7 @@ def _add(args, store):
         when=args.when or date.today().isoformat(),
         paths=args.paths, anchors=args.anchors, until=args.until, origin=args.origin,
         enforce=args.enforce, block_pattern=args.block_pattern,
-        applies_to=args.applies_to or ", ".join(args.paths) or "The whole project",
-        ends_when=args.ends_when or args.until or "No end condition was given")
+        applies_to=args.applies_to or "", ends_when=args.ends_when or "")
     try:
         same = clean.find_duplicate(store, rule)
         if same:
