@@ -1,21 +1,61 @@
-"""Start of a session: say which project-wide rules are in force."""
-from ..dispatch import context
-from ..store import Store
+"""Start of a session: say what ended, what needs review, and where scoped rules apply.
 
-LIMIT = 9000  # Claude Code cuts additionalContext at 10,000 characters
+Claude Code loads the project-wide rules by itself, so they are not repeated here.
+"""
+from .. import lifecycle, receipt
+from ..dispatch import context
+from ..store import DATA, RULES, Store
+
+# Claude Code cuts additionalContext at 10,000 characters. These are for each part.
+ENDED_LIMIT, REVIEW_LIMIT, INDEX_LIMIT = 2500, 4000, 1500
+
+
+def _section(head, items, limit, folder):
+    """A heading and as many of its items as fit."""
+    lines, size = [head], len(head)
+    for i, item in enumerate(items):
+        if size + len(item) > limit:
+            lines.append(f"- and {len(items) - i} more in {folder.as_posix()}/")
+            break
+        lines.append(item)
+        size += len(item) + 1
+    return "\n".join(lines)
+
+
+def _index(rules):
+    paths = list(dict.fromkeys(p for r in rules for p in r.paths))
+    shown, size = [], 0
+    for path in paths:
+        size += len(path) + 2
+        if size > INDEX_LIMIT:
+            break
+        shown.append(path)
+    more = len(paths) - len(shown)
+    return "Scoped rules exist for: " + ", ".join(shown) + (f" and {more} more" if more else "")
 
 
 def handle(payload):
-    rules = [r for r in Store(payload["project_root"]).all() if not r.paths and r.status == "active"]
-    if not rules:
-        return {}
-    lines = ["Agreements in force across this project, kept by mem4claude (full text in .claude/rules/mem4claude/):"]
-    size = len(lines[0])
-    for i, r in enumerate(rules):
-        line = f"- {r.title}: {r.rule} Why: {r.why}" + (f" Ends when: {r.ends_when}" if r.until else "")
-        if size + len(line) > LIMIT:
-            lines.append(f"- and {len(rules) - i} more in that folder")
-            break
-        lines.append(line)
-        size += len(line) + 1
-    return context("SessionStart", "\n".join(lines))
+    store = Store(payload["project_root"])
+    ended, marked = lifecycle.sweep(store)
+    rules = store.all()
+    review = [r for r in rules if r.status == "needs-review"]
+    parts = []
+    if ended:
+        # Claude Code may have loaded them before this hook moved them away.
+        parts.append(_section(
+            "mem4claude: these project rules have ended and NO LONGER APPLY. Their text may already be loaded in "
+            "this session: disregard it.",
+            [f"- {receipt._short(r.title)} ({r.id}): {receipt._short(r.until)}" for r in ended],
+            ENDED_LIMIT, DATA / "archive"))
+    if review:
+        parts.append(_section(
+            "mem4claude: these project rules may be out of date. Before relying on one, ask the person whether to "
+            "update it (mem4claude add, same topic) or retire it (mem4claude archive <id>):",
+            [f"- {receipt._short(r.title)} ({r.id}): {receipt._short(r.review, 300) or 'marked for review'}"
+             for r in review], REVIEW_LIMIT, RULES))
+    if any(r.paths for r in rules):
+        parts.append(_index(rules))
+    out = context("SessionStart", "\n\n".join(parts)) if parts else {}
+    if marked:
+        out["systemMessage"] = "\n".join(receipt.needs_review(r) for r in marked)
+    return out

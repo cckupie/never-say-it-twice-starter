@@ -4,7 +4,7 @@ import subprocess
 import sys
 from datetime import date
 
-from . import dispatch, receipt
+from . import dispatch, lifecycle, receipt
 from .store import ENFORCE, ORIGINS, Rule, RuleError, Store, find_root
 
 
@@ -63,6 +63,7 @@ def _add(args, store):
     except RuleError as e:
         print(f"mem4claude: not saved: {e}", file=sys.stderr)
         return 2
+    lifecycle.note_saved(store, rule)
     if outcome == "unchanged":
         print(receipt.unchanged(rule))
     else:
